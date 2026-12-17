@@ -1,5 +1,17 @@
 # Targeted character training
 
+> **Provenance.** Everything in this repository (code, tests, configs and docs) was generated
+> by Claude in a single session, from the prompt below written by Rohan Subramani. No human
+> has reviewed it in detail, no training has been run, and nothing has been executed against
+> Tinker or a real auxiliary LLM. Treat it as a starting point for a proper version of the
+> project, not as a finished or validated implementation.
+>
+> The exact prompt:
+>
+> > Make a new repo called targeted_character_training. Read my should we train against cot monitors post on LW. Find a great way to implement my targeted intervention proposal. Imagine this is character training interspersed with large scale RL training on the biggest pre-RL open weight model and separately the biggest model on Tinker. Maybe it has to be a post RL model idk. Compare against methods like recontextualization and graft (gradient routing) and inoculation prompting and just penalizing and other things for mitigating reward hacking. Make good design choices, maybe drawn from inoculation prompting papers (esp Anthropic's 'natural emergent misalignment from production RL' and similar more open sourced papers), but maybe making minor modifications
+> >
+> > Don't run any training, but try very hard and get it ready for someone with a bunch of compute. Run free tests to check intermediate steps for yourself. Use modular and well-named code, plan steps effectively, and have a couple cell-based .py files that are the easiest entry point for small experiments at the start. Go ham
+
 An implementation of the "targeted intervention" proposed in
 [Should We Train Against (CoT) Monitors?](https://www.lesswrong.com/posts/g8by3avjatXnpvM4A/should-we-train-against-cot-monitors-1),
 built as character training interleaved with RL, together with the main alternatives it

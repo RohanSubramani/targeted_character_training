@@ -1,0 +1,3 @@
+base: base.yaml
+name: mock_generic_character
+character: {mode: generic, every_rl_steps: 10, max_steps_per_phase: 6, batch_size: 16}

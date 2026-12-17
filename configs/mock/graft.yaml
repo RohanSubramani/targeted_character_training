@@ -1,0 +1,3 @@
+base: base.yaml
+name: mock_graft
+intervention: {type: graft}

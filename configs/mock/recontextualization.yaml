@@ -1,0 +1,3 @@
+base: base.yaml
+name: mock_recontextualization
+intervention: {type: recontextualization, generation_prompt: no_hack, training_prompt: hack}

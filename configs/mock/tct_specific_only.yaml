@@ -1,0 +1,3 @@
+base: base.yaml
+name: mock_tct_specific_only
+character: {mode: targeted, every_rl_steps: 10, max_steps_per_phase: 6, batch_size: 16, levels: [specific], scenario_mix: {replay: 2, near_transfer: 6, hindsight: 1}}

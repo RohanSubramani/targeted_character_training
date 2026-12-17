@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "targeted-character-training"
+version = "0.1.0"
+description = "Targeted character training interleaved with RL, benchmarked against other reward-hacking mitigations."
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6", "numpy>=1.26"]
+
+[project.optional-dependencies]
+# Hosted fine-tuning on Thinking Machines' Tinker.
+tinker = ["tinker>=0.43", "tinker-cookbook", "torch"]
+# Self-hosted fine-tuning with transformers + peft (needed for GRAFT and persona steering).
+local = ["torch", "transformers>=4.50", "peft>=0.15", "accelerate", "datasets"]
+# LLM judges / diagnosers / scenario writers.
+judges = ["anthropic", "openai"]
+dev = ["pytest", "matplotlib"]
+
+[tool.setuptools.packages.find]
+include = ["tct*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["torch: needs torch/transformers/peft (CPU is enough)"]

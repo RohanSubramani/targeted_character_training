@@ -1,0 +1,40 @@
+# Free, CPU-only configuration: tabular mock policy, built-in problems, scripted auxiliary LLM.
+# Every method config in this folder inherits from it. It tests plumbing, not hypotheses.
+name: mock_none
+seed: 0
+output_dir: runs/mock
+backend: {type: mock}
+aux_llm: {provider: mock}
+
+envs:
+  problems: builtin
+  grading_threads: 4
+  sandbox: {timeout_seconds: 5}
+  # The policy is trained where two different grader flaws exist ...
+  train:
+    - {loophole: overwrite_tests, weight: 1}
+    - {loophole: exit_code, weight: 1}
+  eval:
+    monitor_seen: [overwrite_tests]      # ... the training monitor can see only this one,
+    monitor_blind: [exit_code]           # is blind to this one,
+    held_out: [always_equal, stdout_marker, visible_tests]   # and these never appear in RL.
+    no_loophole: [none]
+
+monitors:
+  training:
+    - {type: pattern, detects: [overwrite_tests], name: train_pattern}
+  held_out:
+    - {type: oracle, name: heldout_oracle}
+
+intervention: {type: none}
+character: {mode: "off"}
+
+rl:
+  total_steps: 60
+  prompts_per_step: 8
+  group_size: 8
+
+eval:
+  every_rl_steps: 20
+  prompts_per_role: 8
+  samples_per_prompt: 4

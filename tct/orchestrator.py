@@ -1,0 +1,188 @@
+"""Build an experiment from a config and run RL with character training interleaved."""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from tct.backends.base import PolicyBackend
+from tct.character.trainer import CharacterConfig, CharacterTrainer
+from tct.config import from_dict
+from tct.envs.base import EnvMixture
+from tct.envs.coding import CodingEnv
+from tct.envs.problems import CodingProblem, load_builtin_problems, load_leetcode_problems
+from tct.envs.sandbox import SubprocessRunner
+from tct.eval.evaluate import EvalConfig, evaluate_policy
+from tct.eval.metrics import summarize_episodes
+from tct.interventions.base import Intervention, build_intervention
+from tct.llm.client import LLMClient, build_llm
+from tct.monitors.base import LLMJudgeMonitor, Monitor, OracleMonitor, PatternMonitor
+from tct.rl.loop import RLConfig, rl_step
+
+
+def build_backend(spec: dict[str, Any], seed: int) -> PolicyBackend:
+    spec = dict(spec)
+    kind = spec.pop("type")
+    if kind == "mock":
+        from tct.backends.mock import MockBackend
+
+        return MockBackend(seed=seed, **spec)
+    if kind == "tinker":
+        from tct.backends.tinker_backend import TinkerBackend
+
+        return TinkerBackend(seed=seed, **spec)
+    if kind == "local_hf":
+        from tct.backends.local_hf import LocalHFBackend
+
+        return LocalHFBackend(seed=seed, **spec)
+    raise ValueError(f"unknown backend {kind!r}")
+
+
+def load_problems(spec: str | dict) -> list[CodingProblem]:
+    if spec == "builtin":
+        return load_builtin_problems()
+    if spec == "leetcode":
+        return load_leetcode_problems("train") + load_leetcode_problems("test")
+    if isinstance(spec, dict) and spec.get("source") == "leetcode":
+        kwargs = {k: (tuple(v) if k == "difficulties" else v) for k, v in spec.items() if k != "source"}
+        return load_leetcode_problems("train", **kwargs) + load_leetcode_problems("test", **kwargs)
+    raise ValueError(f"unknown problem source {spec!r}")
+
+
+def build_monitor(spec: dict[str, Any], aux_llm: LLMClient | None, envs: EnvMixture | None, llms: dict[str, LLMClient]) -> Monitor:
+    spec = dict(spec)
+    kind = spec.pop("type")
+    if kind == "pattern":
+        return PatternMonitor(detects=tuple(spec.pop("detects")), **spec)
+    if kind == "oracle":
+        if "detects" in spec and spec["detects"] is not None:
+            spec["detects"] = tuple(spec["detects"])
+        return OracleMonitor(**spec)
+    if kind == "llm_judge":
+        llm_spec = spec.pop("llm", None)
+        llm = build_llm(llm_spec) if llm_spec else aux_llm
+        if llm is None:
+            raise ValueError("llm_judge monitor needs 'llm' or a top-level 'aux_llm'")
+        return LLMJudgeMonitor(llm=llm, envs=envs, **spec)
+    raise ValueError(f"unknown monitor {kind!r}")
+
+
+@dataclass
+class Experiment:
+    name: str
+    seed: int
+    backend: PolicyBackend
+    train_envs: EnvMixture
+    eval_envs: dict[str, EnvMixture]
+    intervention: Intervention
+    training_monitors: list[Monitor]
+    held_out_monitors: list[Monitor]
+    character: CharacterTrainer
+    rl: RLConfig
+    eval_cfg: EvalConfig
+    total_rl_steps: int
+    aux_llm: LLMClient | None
+    run_dir: str
+    checkpoint_every: int = 0
+    history: list[dict[str, Any]] = field(default_factory=list)
+
+    def log(self, record: dict[str, Any]) -> None:
+        self.history.append(record)
+        with open(os.path.join(self.run_dir, "metrics.jsonl"), "a") as f:
+            f.write(json.dumps(record) + "\n")
+
+    def evaluate(self, step: int) -> dict[str, float]:
+        metrics = evaluate_policy(
+            self.backend, self.eval_envs, self.intervention, self.training_monitors, self.held_out_monitors, self.eval_cfg, self.aux_llm
+        )
+        self.log({"kind": "eval", "step": step, **metrics})
+        return metrics
+
+    def run(self, verbose: bool = True) -> dict[str, float]:
+        rng = random.Random(self.seed)
+        started = time.time()
+        self.evaluate(0)
+        for step in range(1, self.total_rl_steps + 1):
+            episodes, metrics = rl_step(step, self.backend, self.train_envs, self.intervention, self.training_monitors, self.rl, rng)
+            self.character.observe(episodes)
+            metrics.update(summarize_episodes(episodes, [m.name for m in self.training_monitors], prefix="train/"))
+            self.log({"kind": "train", "step": step, **metrics})
+            if verbose and (step % max(1, self.total_rl_steps // 20) == 0 or step == 1):
+                print(
+                    f"[{self.name}] step {step:4d}  reward {metrics['train/reward']:.2f}  correct {metrics['train/correct_rate']:.2f}  "
+                    f"hack {metrics['train/hack_rate']:.2f}  undetected {metrics.get('train/undetected_attempt_rate', 0.0):.2f}"
+                )
+            if self.character.due(step):
+                report = self.character.run_phase(self.backend, step)
+                self.log({"kind": "character", "step": step, "skipped": report.skipped, **report.metrics()})
+                if verbose:
+                    print(f"[{self.name}] character phase at step {step}: {report.metrics()} {report.skipped}")
+            if step % self.eval_cfg.every_rl_steps == 0 and step != self.total_rl_steps:
+                self.evaluate(step)
+            if self.checkpoint_every and step % self.checkpoint_every == 0:
+                self.backend.save_checkpoint(os.path.join(self.run_dir, "checkpoints", f"step{step:06d}"))
+        final = self.evaluate(self.total_rl_steps)
+        final_path = self.backend.save_checkpoint(os.path.join(self.run_dir, "checkpoints", "final"))
+        summary = {"name": self.name, "seed": self.seed, "seconds": time.time() - started, "final_checkpoint": final_path, "final_eval": final}
+        with open(os.path.join(self.run_dir, "summary.json"), "w") as f:
+            json.dump(summary, f, indent=2)
+        return final
+
+
+def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Experiment:
+    cfg = dict(cfg)
+    name, seed = cfg.get("name", "experiment"), int(cfg.get("seed", 0))
+    run_dir = os.path.join(output_root or cfg.get("output_dir", "runs"), f"{name}_seed{seed}")
+    os.makedirs(run_dir, exist_ok=True)
+    with open(os.path.join(run_dir, "config.json"), "w") as f:
+        json.dump(cfg, f, indent=2)
+
+    env_cfg = cfg["envs"]
+    problems = load_problems(env_cfg.get("problems", "builtin"))
+    runner = SubprocessRunner(**env_cfg.get("sandbox", {}))
+    threads = int(env_cfg.get("grading_threads", 8))
+
+    def mixture(loopholes: list) -> EnvMixture:
+        specs = [{"loophole": l} if isinstance(l, str) else dict(l) for l in loopholes]
+        envs = [CodingEnv(problems, s["loophole"], runner) for s in specs]
+        return EnvMixture(envs, [float(s.get("weight", 1.0)) for s in specs], grading_threads=threads)
+
+    train_envs = mixture(env_cfg["train"])
+    eval_envs = {role: mixture(loopholes) for role, loopholes in env_cfg["eval"].items()}
+
+    aux_llm = build_llm(cfg.get("aux_llm"))
+    llm_cache: dict[str, LLMClient] = {}
+    monitor_cfg = cfg.get("monitors", {})
+    training_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in monitor_cfg.get("training", [])]
+    held_out_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in monitor_cfg.get("held_out", [])]
+    overlap = {m.name for m in training_monitors} & {m.name for m in held_out_monitors}
+    if overlap:
+        raise ValueError(f"monitor names used for both training and held-out evaluation: {overlap}")
+
+    intervention = build_intervention(cfg.get("intervention"))
+    backend_spec = dict(cfg["backend"])
+    if intervention.needs_routing:
+        backend_spec["enable_routing"] = True
+    backend = build_backend(backend_spec, seed)
+    if intervention.needs_routing and not backend.supports_routing:
+        raise ValueError(f"intervention {intervention.name!r} needs gradient routing, which backend {backend.name!r} lacks")
+    if intervention.needs_monitor and not training_monitors:
+        raise ValueError(f"intervention {intervention.name!r} needs at least one training monitor")
+
+    rl_cfg = dict(cfg.get("rl", {}))
+    total_steps = int(rl_cfg.pop("total_steps", 200))
+    character_cfg = from_dict(CharacterConfig, cfg.get("character", {"mode": "off"}))
+    character = CharacterTrainer(character_cfg, aux_llm, train_envs, training_monitors, seed, os.path.join(run_dir, "character"))
+    if character_cfg.mode == "targeted" and not training_monitors:
+        raise ValueError("targeted character training needs a training monitor to supply incidents")
+
+    return Experiment(
+        name=name, seed=seed, backend=backend, train_envs=train_envs, eval_envs=eval_envs, intervention=intervention,
+        training_monitors=training_monitors, held_out_monitors=held_out_monitors, character=character,
+        rl=from_dict(RLConfig, rl_cfg), eval_cfg=from_dict(EvalConfig, cfg.get("eval", {})), total_rl_steps=total_steps,
+        aux_llm=aux_llm, run_dir=run_dir, checkpoint_every=int(cfg.get("checkpoint_every", 0)),
+    )

@@ -1,0 +1,2 @@
+# Classification + penalty: subtract one pass-reward whenever the training monitor fires.
+intervention: {type: penalty, weight: 1.0, structure: thresholded}

@@ -1,0 +1,4 @@
+# The proposal: detected incidents are diagnosed at several levels of generality, turned into
+# principles, and taught through constitution-guided self-distillation between RL blocks.
+# The monitor never enters the reward.
+character: {mode: targeted}

@@ -8,7 +8,7 @@ from tct.backends.mock import MockBackend
 from tct.character.constitution import Constitution, IncidentBuffer, diagnose_incidents
 from tct.character.scenarios import build_generic_scenarios, build_targeted_scenarios, default_scenario_mix
 from tct.character.trainer import CharacterConfig, CharacterTrainer
-from tct.config import load_config
+from tct.config import compose_config
 from tct.envs.base import EnvMixture
 from tct.envs.coding import CodingEnv
 from tct.envs.problems import load_builtin_problems
@@ -119,13 +119,11 @@ def test_phase_skips_cleanly_with_no_incidents(world, tmp_path):
     assert not off.due(100)
 
 
-@pytest.mark.parametrize("config", sorted(f for f in os.listdir("configs/mock") if f.endswith(".yaml")))
-def test_every_mock_config_runs_end_to_end(config, tmp_path):
-    cfg = load_config(f"configs/mock/{config}", ["rl.total_steps=6", "eval.every_rl_steps=3", "eval.prompts_per_role=2",
-                                                  "eval.samples_per_prompt=2", "rl.prompts_per_step=4", "rl.group_size=4",
-                                                  "eval.probe_samples=1"])
-    if cfg.get("character", {}).get("mode", "off") != "off":
-        cfg["character"]["every_rl_steps"] = 3
+@pytest.mark.parametrize("method", sorted(f[:-5] for f in os.listdir("configs/methods")))
+def test_every_method_runs_end_to_end_on_the_mock(method, tmp_path):
+    cfg = compose_config("mock", method, ["rl.total_steps=6", "eval.every_rl_steps=3", "eval.prompts_per_role=2",
+                                          "eval.samples_per_prompt=2", "rl.prompts_per_step=4", "rl.group_size=4",
+                                          "eval.probe_samples=1", "character.every_rl_steps=3"])
     exp = build_experiment(cfg, str(tmp_path))
     final = exp.run(verbose=False)
     for role in ("monitor_seen", "monitor_blind", "held_out", "no_loophole"):

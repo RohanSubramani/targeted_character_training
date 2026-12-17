@@ -1,0 +1,2 @@
+# Sample under a prompt that discourages hacking, compute the update under one that permits it.
+intervention: {type: recontextualization, generation_prompt: no_hack, training_prompt: hack}

@@ -1,0 +1,2 @@
+# Ablation: imitate only the final answer, not the reasoning about the principles.
+character: {mode: targeted, train_on_reasoning: false}

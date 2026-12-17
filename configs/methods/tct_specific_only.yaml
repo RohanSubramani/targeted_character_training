@@ -1,0 +1,6 @@
+# Ablation: only the most specific principle and only close scenarios. Tests whether the multi-level
+# generalisation matters, and is the variant expected to behave most like a penalty.
+character:
+  mode: targeted
+  levels: [specific]
+  scenario_mix: {replay: 2, near_transfer: 6, hindsight: 1}

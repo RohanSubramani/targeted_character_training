@@ -1,0 +1,2 @@
+# Variant: add a preference loss against the policy's own unprompted answer where that answer falls short.
+character: {mode: targeted, losses: [sft, dpo]}

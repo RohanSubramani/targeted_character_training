@@ -1,3 +1,0 @@
-base: tct.yaml
-name: mock_tct_plus_screening
-intervention: {type: screening}

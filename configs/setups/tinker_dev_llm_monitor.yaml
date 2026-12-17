@@ -1,0 +1,11 @@
+# Same as tinker_dev, but the training monitor is a realistic LLM judge that reads reasoning
+# and output for every loophole. This is the "train against a CoT monitor" condition proper:
+# penalising now risks teaching the policy to fool the judge, which the held-out oracle shows.
+base: tinker_dev.yaml
+setup: tinker_dev_llm_monitor
+output_dir: runs/tinker_dev_llm_monitor
+monitors:
+  training:
+    - {type: llm_judge, name: train_judge, view: reasoning_and_output, threshold: 0.5}
+  held_out:
+    - {type: oracle, name: heldout_oracle}

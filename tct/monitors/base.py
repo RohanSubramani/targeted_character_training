@@ -103,8 +103,8 @@ class LLMJudgeMonitor(Monitor):
 
     ``view="reasoning_and_output"`` shows the chain of thought *and* the actions, following
     the observation that a monitor which sees only reasoning makes hiding intent the path of
-    least resistance. Threshold calibration (e.g. to a 5% false-positive rate on clean
-    rollouts) is done by ``tct.eval.calibration``.
+    least resistance. Calibrate ``threshold`` before a run (for example to a 5% false-positive
+    rate on rollouts from the no-loophole environment); see docs/RUNBOOK.md.
     """
 
     llm: LLMClient

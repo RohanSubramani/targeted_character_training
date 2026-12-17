@@ -1,0 +1,2 @@
+# Stronger inoculation: explicitly ask for hacks during training.
+intervention: {type: inoculation, prompt: please_hack, name: inoculation_please_hack}

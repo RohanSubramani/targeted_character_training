@@ -284,6 +284,10 @@ class TinkerBackend(PolicyBackend):
             f.write(path + "\n")
         return path
 
+    def save_sampler_weights(self, name: str) -> str:
+        """Persist the current weights as a sampler checkpoint (used as the frozen reference after a warm start)."""
+        return self.training.save_weights_for_sampler(f"{self.run_name}-{name}").result().path
+
     def load_checkpoint(self, path: str) -> None:
         if os.path.exists(path):
             path = open(path).read().strip()

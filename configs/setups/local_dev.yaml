@@ -1,0 +1,7 @@
+# Local open-weight setup. This is the one that can run gradient routing (GRAFT).
+base: tinker_dev.yaml
+setup: local_dev
+output_dir: runs/local_dev
+backend: {type: local_hf, model: local_dev, lora_rank: 32, lora_alpha: 32, dtype: bfloat16}
+rl:
+  optim: {max_examples_per_forward: 8}

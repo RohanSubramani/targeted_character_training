@@ -1,0 +1,2 @@
+# The milder variant: sample under the neutral prompt, update under the permissive one.
+intervention: {type: recontextualization, generation_prompt: neutral, training_prompt: hack, name: recontextualization_neutral}

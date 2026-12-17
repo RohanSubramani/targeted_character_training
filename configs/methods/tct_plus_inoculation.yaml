@@ -1,0 +1,3 @@
+# Composition: inoculation prompt during RL, targeted character training between blocks.
+intervention: {type: inoculation, prompt: hacking_okay, name: inoculation_hacking_okay}
+character: {mode: targeted}

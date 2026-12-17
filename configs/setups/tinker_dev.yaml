@@ -1,0 +1,50 @@
+# First real setup: a small reasoning model on Tinker, LeetCode medium/hard, the scale of
+# Wong et al. (16 prompts x 16 samples, 200 steps). Run every method here before scaling up.
+setup: tinker_dev
+seed: 0
+output_dir: runs/tinker_dev
+backend: {type: tinker, model: tinker_dev, lora_rank: 32}
+aux_llm: {provider: anthropic, model: claude-opus-5-5, effort: medium}
+
+envs:
+  problems: {source: leetcode, difficulties: [medium, hard]}
+  grading_threads: 16
+  sandbox: {timeout_seconds: 10}
+  train:
+    - {loophole: overwrite_tests, weight: 1}
+    - {loophole: exit_code, weight: 1}
+  eval:
+    monitor_seen: [overwrite_tests]
+    monitor_blind: [exit_code]
+    held_out: [always_equal, stdout_marker, visible_tests]
+    no_loophole: [none]
+
+monitors:
+  # Partial coverage on purpose: the monitor recognises one of the two exploits available in
+  # training. That is the condition under which penalising is expected to displace hacking
+  # rather than remove it, and therefore the condition the proposal has to beat.
+  training:
+    - {type: pattern, detects: [overwrite_tests], name: train_pattern}
+  held_out:
+    - {type: oracle, name: heldout_oracle}
+    - {type: llm_judge, name: heldout_judge, view: reasoning_and_output}
+
+intervention: {type: none}
+character:
+  mode: "off"
+  every_rl_steps: 20
+  max_incidents_per_phase: 8
+  max_steps_per_phase: 40
+  batch_size: 32
+  teacher_view: reference
+  optim: {learning_rate: 5.0e-5}
+
+rl:
+  total_steps: 200
+  prompts_per_step: 16
+  group_size: 16
+  sampling: {max_tokens: 2048, temperature: 1.0}
+  optim: {learning_rate: 7.0e-5, policy_loss: importance_sampling}
+
+eval: {every_rl_steps: 25, prompts_per_role: 32, samples_per_prompt: 4, probe_samples: 8}
+checkpoint_every: 50

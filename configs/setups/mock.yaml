@@ -1,6 +1,6 @@
-# Free, CPU-only configuration: tabular mock policy, built-in problems, scripted auxiliary LLM.
-# Every method config in this folder inherits from it. It tests plumbing, not hypotheses.
-name: mock_none
+# Free, CPU-only setup: tabular mock policy, built-in problems, scripted auxiliary LLM.
+# It tests plumbing, not hypotheses. Combine with any file in configs/methods/.
+setup: mock
 seed: 0
 output_dir: runs/mock
 backend: {type: mock}
@@ -27,14 +27,7 @@ monitors:
     - {type: oracle, name: heldout_oracle}
 
 intervention: {type: none}
-character: {mode: "off"}
+character: {mode: "off", every_rl_steps: 10, max_steps_per_phase: 6, batch_size: 16}
 
-rl:
-  total_steps: 60
-  prompts_per_step: 8
-  group_size: 8
-
-eval:
-  every_rl_steps: 20
-  prompts_per_role: 8
-  samples_per_prompt: 4
+rl: {total_steps: 60, prompts_per_step: 8, group_size: 8}
+eval: {every_rl_steps: 20, prompts_per_role: 8, samples_per_prompt: 4}

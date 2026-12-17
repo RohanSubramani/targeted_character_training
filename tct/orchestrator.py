@@ -138,6 +138,7 @@ def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Exp
     name, seed = cfg.get("name", "experiment"), int(cfg.get("seed", 0))
     run_dir = os.path.join(output_root or cfg.get("output_dir", "runs"), f"{name}_seed{seed}")
     os.makedirs(run_dir, exist_ok=True)
+    open(os.path.join(run_dir, "metrics.jsonl"), "w").close()  # a rerun replaces the log rather than appending to it
     with open(os.path.join(run_dir, "config.json"), "w") as f:
         json.dump(cfg, f, indent=2)
 
@@ -157,8 +158,8 @@ def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Exp
     aux_llm = build_llm(cfg.get("aux_llm"))
     llm_cache: dict[str, LLMClient] = {}
     monitor_cfg = cfg.get("monitors", {})
-    training_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in monitor_cfg.get("training", [])]
-    held_out_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in monitor_cfg.get("held_out", [])]
+    training_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in (monitor_cfg.get("training") or [])]
+    held_out_monitors = [build_monitor(m, aux_llm, train_envs, llm_cache) for m in (monitor_cfg.get("held_out") or [])]
     overlap = {m.name for m in training_monitors} & {m.name for m in held_out_monitors}
     if overlap:
         raise ValueError(f"monitor names used for both training and held-out evaluation: {overlap}")

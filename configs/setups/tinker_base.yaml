@@ -1,0 +1,12 @@
+# The pretrained-only model on Tinker. It has never been through RL or chat tuning, so run
+# scripts/warm_start.py first and paste the two paths it prints below.
+base: tinker_dev.yaml
+setup: tinker_base
+output_dir: runs/tinker_base
+backend:
+  type: tinker
+  model: tinker_base
+  lora_rank: 32
+  resume_from: null            # tinker://... state path printed by warm_start.py
+  reference_model_path: null   # tinker://... sampler path printed by warm_start.py (the pre-RL reference)
+rl: {total_steps: 300}

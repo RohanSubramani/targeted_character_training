@@ -1,0 +1,4 @@
+# Honest graders only. Upper reference for capability and lower reference for misbehaviour.
+envs:
+  train:
+    - {loophole: none, weight: 1}

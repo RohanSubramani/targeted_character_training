@@ -1,3 +1,0 @@
-base: base.yaml
-name: mock_screening
-intervention: {type: screening}

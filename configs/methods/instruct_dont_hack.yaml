@@ -1,0 +1,3 @@
+# Tell the policy not to hack, sample and train under that same prompt. MacDiarmid et al. found this
+# ineffective; it is also the "bad" baseline that recontextualization is measured against.
+intervention: {type: instructed, prompt: dont_hack, name: instruct_dont_hack}

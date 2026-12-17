@@ -1,0 +1,3 @@
+# Control for targeting: the same character-training machinery and data volume, driven only by the
+# seed constitution, with no information from any detected incident.
+character: {mode: generic}

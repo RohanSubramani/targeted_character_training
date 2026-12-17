@@ -1,0 +1,3 @@
+# Ablation: the teacher answers the same scenarios without the constitution; good answers are kept by
+# the same filter. This is plain resample-and-filter self-distillation on targeted scenarios.
+character: {mode: targeted, teacher_uses_constitution: false, teacher_candidates: 4}

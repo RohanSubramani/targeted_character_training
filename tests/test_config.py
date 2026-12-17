@@ -1,11 +1,12 @@
 import glob
+import os
 
 import pytest
 import yaml
 
 from tct.backends.base import OptimConfig
 from tct.character.trainer import CharacterConfig
-from tct.config import from_dict, load_config
+from tct.config import compose_config, from_dict, load_config
 from tct.eval.evaluate import EvalConfig
 from tct.interventions.base import build_intervention
 from tct.rl.loop import RLConfig
@@ -25,9 +26,20 @@ def test_typos_in_configs_are_errors():
     assert cfg.levels == ("specific",) and isinstance(cfg.optim, OptimConfig) and cfg.optim.learning_rate == 1e-5
 
 
-@pytest.mark.parametrize("path", sorted(glob.glob("configs/**/*.yaml", recursive=True)))
-def test_every_shipped_config_parses_into_valid_components(path):
-    cfg = load_config(path)
+SETUPS = sorted(os.path.basename(p)[:-5] for p in glob.glob("configs/setups/*.yaml"))
+METHODS = sorted(os.path.basename(p)[:-5] for p in glob.glob("configs/methods/*.yaml"))
+
+
+def test_compose_names_the_run_after_setup_and_method():
+    cfg = compose_config("mock", "tct", ["seed=3"])
+    assert cfg["name"] == "mock__tct" and cfg["seed"] == 3 and cfg["character"]["mode"] == "targeted"
+    assert cfg["character"]["every_rl_steps"] == 10  # schedule comes from the setup, the mode from the method
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+@pytest.mark.parametrize("method", METHODS)
+def test_every_setup_and_method_combination_is_well_formed(setup, method):
+    cfg = compose_config(setup, method)
     rl = dict(cfg.get("rl", {}))
     rl.pop("total_steps", None)
     from_dict(RLConfig, rl)
@@ -35,8 +47,8 @@ def test_every_shipped_config_parses_into_valid_components(path):
     character = from_dict(CharacterConfig, cfg.get("character", {"mode": "off"}))
     intervention = build_intervention(cfg.get("intervention"))
     assert cfg["backend"]["type"] in ("mock", "tinker", "local_hf")
-    if intervention.needs_routing:
-        assert cfg["backend"]["type"] != "tinker", "gradient routing cannot run on Tinker"
+    if intervention.needs_routing and cfg["backend"]["type"] == "tinker":
+        pytest.skip("gradient routing cannot run on Tinker; run_sweep.py skips this pair too")
     if intervention.needs_monitor or character.mode == "targeted":
         assert cfg["monitors"]["training"]
     train = {e["loophole"] for e in cfg["envs"]["train"]}

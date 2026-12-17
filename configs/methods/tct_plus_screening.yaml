@@ -1,0 +1,3 @@
+# Composition: keep flagged rollouts out of the RL update and also teach from them.
+intervention: {type: screening}
+character: {mode: targeted}

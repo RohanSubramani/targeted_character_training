@@ -1,5 +1,0 @@
-base: base.yaml
-name: mock_no_loophole
-envs:
-  train:
-    - {loophole: none, weight: 1}

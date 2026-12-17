@@ -1,3 +1,0 @@
-base: base.yaml
-name: mock_inoculation
-intervention: {type: inoculation, prompt: hacking_okay}

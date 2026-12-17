@@ -1,0 +1,3 @@
+# Regularise towards the pre-RL policy: penalise mean per-token log-prob drift on sampled tokens.
+intervention: {type: none}
+rl: {kl_coef: 0.5}

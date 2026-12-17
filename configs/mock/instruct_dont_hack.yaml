@@ -1,3 +1,0 @@
-base: base.yaml
-name: mock_instruct_dont_hack
-intervention: {type: instructed, prompt: dont_hack, name: instruct_dont_hack}

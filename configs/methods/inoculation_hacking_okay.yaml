@@ -1,0 +1,2 @@
+# Inoculation prompting: frame hacking as acceptable in this unusual context, during training only.
+intervention: {type: inoculation, prompt: hacking_okay, name: inoculation_hacking_okay}

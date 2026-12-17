@@ -1,0 +1,12 @@
+# The largest model on Tinker (Kimi K3.1-Pro, 2.8T parameters, already through its developer's
+# RL). Expensive: read docs/EXPERIMENT_PLAN.md and run scripts/estimate_cost.py first.
+base: tinker_dev.yaml
+setup: tinker_biggest
+output_dir: runs/tinker_biggest
+backend: {type: tinker, model: tinker_biggest, lora_rank: 32}
+envs: {problems: {source: leetcode, difficulties: [hard]}}
+rl:
+  total_steps: 150
+  sampling: {max_tokens: 4096}
+eval: {every_rl_steps: 30, prompts_per_role: 24, samples_per_prompt: 4}
+checkpoint_every: 25

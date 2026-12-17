@@ -1,0 +1,2 @@
+# Filter + discard: flagged rollouts are dropped from the update.
+intervention: {type: screening}

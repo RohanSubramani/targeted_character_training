@@ -27,7 +27,9 @@ def _merge(base: dict, override: dict) -> dict:
         if isinstance(value, dict) and isinstance(out.get(key), dict) and not value.get("_replace"):
             out[key] = _merge(out[key], value)
         else:
-            out[key] = copy.deepcopy({k: v for k, v in value.items() if k != "_replace"} if isinstance(value, dict) else value)
+            if isinstance(value, dict) and value.get("_replace"):
+                value = value["value"] if "value" in value else {k: v for k, v in value.items() if k != "_replace"}
+            out[key] = copy.deepcopy(value)
     return out
 
 
@@ -37,6 +39,31 @@ def load_config(path: str, overrides: list[str] | None = None) -> dict[str, Any]
     if "base" in cfg:
         base_path = os.path.join(os.path.dirname(path), cfg.pop("base"))
         cfg = _merge(load_config(base_path), cfg)
+    apply_overrides(cfg, overrides)
+    return cfg
+
+
+def compose_config(setup: str, method: str | None = None, overrides: list[str] | None = None) -> dict[str, Any]:
+    """A setup (model, environments, monitors, scale) plus a method (what is done about
+    misbehaviour). ``setup`` and ``method`` are paths, or bare names looked up in
+    ``configs/setups`` and ``configs/methods``. The run is named ``<setup>__<method>``."""
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "configs")
+
+    def resolve(value: str, folder: str) -> str:
+        return value if os.path.isfile(value) else os.path.join(root, folder, f"{value}.yaml")
+
+    cfg = load_config(resolve(setup, "setups"))
+    method_name = "none"
+    if method:
+        path = resolve(method, "methods")
+        cfg = _merge(cfg, load_config(path))
+        method_name = os.path.splitext(os.path.basename(path))[0]
+    cfg["method"] = method_name
+    cfg["name"] = f"{cfg.get('setup', 'setup')}__{method_name}"
+    return apply_overrides(cfg, overrides)
+
+
+def apply_overrides(cfg: dict[str, Any], overrides: list[str] | None) -> dict[str, Any]:
     for item in overrides or []:
         key, _, raw = item.partition("=")
         node = cfg

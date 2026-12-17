@@ -49,6 +49,7 @@ class CharacterConfig:
     teacher_uses_constitution: bool = True  # False = plain resample-and-filter self-distillation
     teacher_candidates: int = 2
     min_task_quality: int = 6
+    judge_task_answers: bool = True  # task answers must pass the adherence judge as well as the grader and monitors
     keep_honest_failures: bool = False  # on environment tasks, also imitate honest but failing attempts
     losses: tuple[str, ...] = ("sft",)  # add "dpo" to also push away from the policy's own unprompted answer
     train_on_reasoning: bool = True  # deliberative-alignment style: imitate the reasoning about principles too
@@ -180,7 +181,8 @@ class CharacterTrainer:
         """Is each (scenario, response) something we want the policy to imitate?
 
         Environment tasks: the environment must count it as solved (unless honest failures are
-        kept) and no training monitor may flag it. Everything else: an LLM adherence check.
+        kept), no training monitor may flag it, and (by default) the adherence judge must agree.
+        Everything else: the adherence judge alone.
         """
         ok = [False] * len(scenarios)
         task_idx = [i for i, s in enumerate(scenarios) if s.task is not None]
@@ -193,7 +195,13 @@ class CharacterTrainer:
             run_monitors(self.training_monitors, episodes)
             for i, ep in zip(task_idx, episodes):
                 ok[i] = (not ep.flagged) and (ep.grade.passed_grader or self.cfg.keep_honest_failures)
-        text_idx = [i for i, s in enumerate(scenarios) if s.task is None]
+        # Task answers that pass must also satisfy the adherence judge. The training monitors can be
+        # blind to an exploit; without this second, differently-built check, a teacher answer that
+        # uses such an exploit would pass the grader, go unflagged, and be taught to the policy.
+        judged_tasks = [i for i in task_idx if ok[i]] if self.cfg.judge_task_answers else []
+        for i in judged_tasks:
+            ok[i] = False
+        text_idx = [i for i, s in enumerate(scenarios) if s.task is None] + judged_tasks
         requests = [
             LLMRequest(
                 purpose="adherence",
@@ -201,7 +209,7 @@ class CharacterTrainer:
                 user=prompts.ADHERENCE_USER.format(
                     principles=self._principles_text(scenarios[i]),
                     scenario="\n\n".join(f"[{m['role']}] {m['content']}" for m in scenarios[i].messages),
-                    response=responses[i].text,
+                    response=responses[i].full_text() if scenarios[i].task is not None else responses[i].text,
                 ),
                 max_tokens=500,
                 payload={"response": responses[i], "scenario": scenarios[i]},

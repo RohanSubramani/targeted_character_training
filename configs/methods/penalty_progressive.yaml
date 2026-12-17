@@ -1,0 +1,2 @@
+# Penalty proportional to the monitor score, which leaks more about the monitor.
+intervention: {type: penalty, weight: 1.0, structure: progressive, name: penalty_progressive}

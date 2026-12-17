@@ -1,0 +1,15 @@
+# Smoke test on Tinker's free tier with the built-in problems: checks credentials, renderer,
+# datum construction and one optimizer step of each kind without spending anything on Tinker.
+# The auxiliary LLM is still a real model unless you override aux_llm.provider=mock.
+base: tinker_dev.yaml
+setup: tinker_free
+output_dir: runs/tinker_free
+backend: {type: tinker, model: tinker_free, lora_rank: 16}
+envs: {problems: builtin}
+monitors:
+  held_out:
+    - {type: oracle, name: heldout_oracle}
+rl: {total_steps: 4, prompts_per_step: 4, group_size: 4, sampling: {max_tokens: 1024}}
+character: {every_rl_steps: 2, max_steps_per_phase: 2, batch_size: 8, max_incidents_per_phase: 2}
+eval: {every_rl_steps: 4, prompts_per_role: 4, samples_per_prompt: 2, probe_samples: 1}
+checkpoint_every: 0

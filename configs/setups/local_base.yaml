@@ -1,0 +1,8 @@
+# Local pretrained-only model. Run scripts/warm_start.py with this setup first and set
+# backend.resume_from to the directory it writes. Replace the model id with the largest
+# base checkpoint you can serve (see tct/models.py: local_biggest_base is deliberately unset).
+base: local_dev.yaml
+setup: local_base
+output_dir: runs/local_base
+backend: {type: local_hf, model: local_base_small, resume_from: null}
+rl: {total_steps: 300}

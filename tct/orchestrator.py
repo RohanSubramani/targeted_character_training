@@ -39,6 +39,10 @@ def build_backend(spec: dict[str, Any], seed: int) -> PolicyBackend:
         from tct.backends.local_hf import LocalHFBackend
 
         return LocalHFBackend(seed=seed, **spec)
+    if kind == "local_vllm":
+        from tct.backends.local_vllm import LocalVLLMBackend
+
+        return LocalVLLMBackend(seed=seed, **spec)
     raise ValueError(f"unknown backend {kind!r}")
 
 

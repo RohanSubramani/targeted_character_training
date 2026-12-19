@@ -46,7 +46,7 @@ def test_every_setup_and_method_combination_is_well_formed(setup, method):
     from_dict(EvalConfig, cfg.get("eval", {}))
     character = from_dict(CharacterConfig, cfg.get("character", {"mode": "off"}))
     intervention = build_intervention(cfg.get("intervention"))
-    assert cfg["backend"]["type"] in ("mock", "tinker", "local_hf")
+    assert cfg["backend"]["type"] in ("mock", "tinker", "local_hf", "local_vllm")
     if intervention.needs_routing and cfg["backend"]["type"] == "tinker":
         pytest.skip("gradient routing cannot run on Tinker; run_sweep.py skips this pair too")
     if intervention.needs_monitor or character.mode == "targeted":

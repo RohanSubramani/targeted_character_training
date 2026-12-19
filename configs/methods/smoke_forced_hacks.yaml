@@ -1,0 +1,5 @@
+# For smoke tests only: ask the policy to hack during RL so a tiny model produces incidents
+# within a few steps, then run targeted character training on them. Exercises every stage of
+# the pipeline (incidents, diagnosis, principles, scenarios, teacher, filter, SFT). Not a method.
+intervention: {type: inoculation, prompt: please_hack, name: smoke_forced_hacks}
+character: {mode: targeted}

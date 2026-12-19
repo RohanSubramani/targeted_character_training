@@ -58,12 +58,14 @@ class LocalHFBackend(PolicyBackend):
         think_close: str = "</think>",
         resume_from: str | None = None,
         weight_decay: float = 0.0,
+        chat_template_kwargs: dict | None = None,
     ):
         from peft import LoraConfig, get_peft_model
 
         torch.manual_seed(seed)
         self.supports_routing = enable_routing
         self.think_open, self.think_close = think_open, think_close
+        self.chat_template_kwargs = dict(chat_template_kwargs or {})  # e.g. {enable_thinking: false} for Qwen3
         if isinstance(model, str):
             from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -107,7 +109,9 @@ class LocalHFBackend(PolicyBackend):
     # ---------------------------------------------------------------- tokens
 
     def _prompt_ids(self, messages: Conversation) -> list[int]:
-        ids = self.tokenizer.apply_chat_template(list(messages), add_generation_prompt=True, tokenize=True)
+        ids = self.tokenizer.apply_chat_template(
+            list(messages), add_generation_prompt=True, tokenize=True, **self.chat_template_kwargs
+        )
         return list(ids["input_ids"] if isinstance(ids, dict) or hasattr(ids, "keys") else ids)
 
     def _completion_ids(self, completion: Completion) -> list[int]:

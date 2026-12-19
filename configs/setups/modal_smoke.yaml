@@ -1,0 +1,24 @@
+# Cheapest end-to-end check on a real GPU (Modal): a 0.6B model, built-in problems, a handful
+# of steps, one character phase. It tests that every stage runs on real model output; its
+# numbers mean nothing. Expected cost well under $1 of GPU time per method.
+base: mock.yaml
+setup: modal_smoke
+output_dir: runs/modal_smoke
+backend:
+  type: local_vllm
+  model: Qwen/Qwen3-0.6B
+  lora_rank: 16
+  lora_alpha: 32
+  dtype: bfloat16
+  chat_template_kwargs: {enable_thinking: false}
+  gpu_memory_utilization: 0.35
+  max_model_len: 4096
+aux_llm: {provider: mock}   # override with aux_llm.provider=anthropic aux_llm.model=claude-haiku-5-5 when a key is attached
+character: {every_rl_steps: 3, max_incidents_per_phase: 4, max_steps_per_phase: 3, batch_size: 8}
+rl:
+  total_steps: 6
+  prompts_per_step: 4
+  group_size: 4
+  sampling: {max_tokens: 768, temperature: 1.0}
+  optim: {learning_rate: 5.0e-5, max_examples_per_forward: 8}
+eval: {every_rl_steps: 6, prompts_per_role: 4, samples_per_prompt: 2, probe_samples: 2}

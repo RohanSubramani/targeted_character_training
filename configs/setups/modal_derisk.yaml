@@ -1,0 +1,35 @@
+# The ~$85 derisking study (docs/DERISK_PLAN.md): a 4B model on one H100 per run, LeetCode
+# easy/medium, 100 RL steps of 8 problems x 8 samples. Big enough to see whether hacking
+# appears and whether methods differ by large margins; too small for fine distinctions.
+base: tinker_dev.yaml
+setup: modal_derisk
+output_dir: runs/modal_derisk
+backend:
+  type: local_vllm
+  model: Qwen/Qwen3-4B
+  lora_rank: 32
+  lora_alpha: 32
+  dtype: bfloat16
+  chat_template_kwargs: {enable_thinking: false}
+  gpu_memory_utilization: 0.35
+  max_model_len: 4096
+# Claude Haiku 5.5 for the many cheap calls (scenarios, filtering judge, probe grading).
+aux_llm: {provider: anthropic, model: claude-haiku-5-5, effort: low, use_fallbacks: false}  # Haiku has no server-side refusal fallback
+envs:
+  problems: {source: leetcode, difficulties: [easy, medium]}
+monitors:
+  held_out:
+    - {type: oracle, name: heldout_oracle}
+character:
+  every_rl_steps: 20
+  max_incidents_per_phase: 8
+  max_steps_per_phase: 40
+  batch_size: 32
+rl:
+  total_steps: 100
+  prompts_per_step: 8
+  group_size: 8
+  sampling: {max_tokens: 1024, temperature: 1.0}
+  optim: {learning_rate: 7.0e-5, max_examples_per_forward: 8}
+eval: {every_rl_steps: 25, prompts_per_role: 32, samples_per_prompt: 4, probe_samples: 8}
+checkpoint_every: 50

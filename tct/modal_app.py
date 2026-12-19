@@ -5,6 +5,10 @@ imports on a laptop with only ``modal`` installed.
     modal run --detach tct/modal_app.py --setup modal_derisk --method penalty --seed 1   # survives closing the laptop
     modal volume get tct-runs modal_smoke ./runs/          # collect results afterwards
 
+Detached runs that need no open terminal at all: ``scripts/modal_jobs.py submit`` deploys the app
+and spawns the call (call ids saved to runs/modal_jobs.json); ``scripts/modal_jobs.py collect``
+fetches the results and run directories later.
+
 Environment knobs (read on the machine that launches):
     MODAL_GPU          GPU type, default L40S
     TCT_MODAL_SECRETS  comma-separated Modal Secret names to attach, e.g. "anthropic"
@@ -21,9 +25,12 @@ import modal
 GPU = os.environ.get("MODAL_GPU", "L40S")
 SECRETS = [modal.Secret.from_name(n.strip()) for n in os.environ.get("TCT_MODAL_SECRETS", "").split(",") if n.strip()]
 TIMEOUT = int(float(os.environ.get("TCT_TIMEOUT_HOURS", "4")) * 3600)
+APP_NAME = os.environ.get("TCT_MODAL_APP", "targeted-character-training")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-app = modal.App("targeted-character-training")
+# include_source=False: the code comes only from /repo below. (Auto-mounting put a second copy of
+# the tct package at /root/tct, without configs/, and that copy won the import.)
+app = modal.App(APP_NAME, include_source=False)
 hf_cache = modal.Volume.from_name("tct-hf-cache", create_if_missing=True)
 runs = modal.Volume.from_name("tct-runs", create_if_missing=True)
 
@@ -34,9 +41,15 @@ image = (
         "vllm==0.9.2", "transformers==4.53.2", "peft==0.16.0", "accelerate==1.9.0", "datasets",
         "hf_transfer==0.1.9", "anthropic", "pyyaml", "numpy",
     )
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false", "VLLM_ALLOW_RUNTIME_LORA_UPDATING": "1"})
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false", "VLLM_ALLOW_RUNTIME_LORA_UPDATING": "1",
+          "PYTHONPATH": "/repo",
+          # The container re-imports this file; it must see the same Secret list the launcher
+          # deployed with, or Modal refuses to start ("3 dependencies but container got 4").
+          "TCT_MODAL_SECRETS": os.environ.get("TCT_MODAL_SECRETS", "")})
     .add_local_dir(os.path.join(REPO, "tct"), "/repo/tct")
     .add_local_dir(os.path.join(REPO, "configs"), "/repo/configs")
+    # `modal run tct/modal_app.py` registers the function under the module name `modal_app`.
+    .add_local_file(os.path.abspath(__file__), "/root/modal_app.py")
 )
 
 
@@ -62,6 +75,8 @@ def run_experiment(setup: str, method: str, seed: int = 0, overrides: list[str] 
         runs.commit()
     final = {k: float(v) for k, v in final.items() if isinstance(v, (int, float))}
     final["wall_clock_seconds"] = time.time() - start
+    for key, value in getattr(experiment.aux_llm, "usage", {}).items():
+        final[f"llm_usage/{key}"] = float(value)
     with open(os.path.join(experiment.run_dir, "final_metrics.json"), "w") as f:
         json.dump(final, f, indent=2)
     runs.commit()

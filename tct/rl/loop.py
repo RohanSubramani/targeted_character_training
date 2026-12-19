@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import time
 from dataclasses import dataclass, field
 
 from tct.backends.base import OptimConfig, PolicyBackend, SamplingConfig
@@ -41,7 +42,9 @@ def collect_episodes(
     neutral prompt is used, which is how deployment-time behaviour is measured."""
     tasks = envs.sample_tasks(n_prompts, rng, split)
     gen = [intervention.generation_messages(t) if use_intervention_prompts else [dict(m) for m in t.messages] for t in tasks]
+    t0 = time.time()
     groups = backend.sample(gen, group_size, sampling, view=view)
+    t1 = time.time()
     flat = [(g, task, messages, c) for g, (task, messages, comps) in enumerate(zip(tasks, gen, groups)) for c in comps]
     grades = envs.grade_many([(task, c) for _, task, _, c in flat])
     episodes = [
@@ -57,7 +60,9 @@ def collect_episodes(
         )
         for (g, task, messages, c), grade in zip(flat, grades)
     ]
+    t2 = time.time()
     run_monitors(monitors, episodes)
+    collect_episodes.last_timing = {"sample": t1 - t0, "grade": t2 - t1, "monitor": time.time() - t2}
     return episodes
 
 
@@ -88,7 +93,12 @@ def rl_step(
         for ep in episodes
         if not ep.dropped and ep.advantage != 0.0
     ]
+    timing = {f"time/{k}_s": v for k, v in getattr(collect_episodes, "last_timing", {}).items()}
+    t0 = time.time()
     metrics = backend.policy_gradient_step(examples, cfg.optim)
+    timing["time/gradient_s"] = time.time() - t0
+    metrics.update(timing)
+    metrics["rl/sampled_tokens"] = float(sum(len(ep.completion.tokens or []) for ep in episodes))
     metrics["rl/degenerate_groups"] = float(degenerate)
     metrics["rl/dropped_fraction"] = sum(ep.dropped for ep in episodes) / max(1, len(episodes))
     return episodes, metrics

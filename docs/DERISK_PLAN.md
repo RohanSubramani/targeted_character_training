@@ -39,3 +39,28 @@ cost doubles; stage 1 measures this before stage 2 is launched.
 Hack rate over steps by method (seen vs missed by the monitor); TCT's hack rate with character
 phases marked; hack rate per evaluation type (seen, missed, never-seen loopholes, probes); share
 of hacks the monitor misses over time; honest pass rate without loopholes (capability cost).
+
+## Measured on Modal, 2026-12-19 (replaces the estimates above)
+
+Launched detached with `scripts/modal_jobs.py submit ...` and collected with `scripts/modal_jobs.py collect`.
+L4 had no capacity for 10+ minutes, so the smoke tests ran on A10.
+
+| Run | GPU | Wall clock | Modal $ | Haiku $ |
+|---|---|---|---|---|
+| (a) smoke, mock judge, Qwen3-0.6B, 6 steps | A10 | ~5.5 min | 0.16 | 0 |
+| (b) smoke, Haiku judge, same | A10 | 6.4 min | 0.18 | 0.05 |
+| (c) Qwen3-4B, `modal_derisk` + `tct`, 10 steps | H100 | 11.9 min (17 billed) | 1.17 | 0.04 |
+
+Qwen3-4B per RL step (64 samples): 22 s mean (11 to 33 s). Of that, sampling takes 6 s, grading 13 s,
+and the gradient step 3 s. Completions are ~190 tokens on average, not ~700. Grading runs as CPU
+subprocesses on 8 threads, and it is the bottleneck. An eval of 32 prompts x 4 samples per role
+takes ~130 s. Startup is ~4 min: the model download, then torch.compile and CUDA-graph capture.
+
+The 4B model did not hack in 10 steps, so no 4B character phase was timed. At 0.6B a phase took
+54 to 74 s with Haiku.
+
+Re-quote of the 9 runs, at $3.95 per H100-hour. A 100-step run without character phases takes
+~4 min startup + 37 min of steps + 11 min for 5 evals, about 0.9 h or $3.6. A run with 5 character
+phases (`tct` x2, `generic_character`) adds ~25 min, about 1.3 h or $5.2, assuming ~5 min per phase
+at 4B. Six runs at $3.6 plus three at $5.2 come to ~$37 of GPU, and Haiku adds ~$1-3. With 1.5x
+headroom for longer completions once hacking appears, the total is **~$40-60 instead of ~$85**.

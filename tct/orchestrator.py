@@ -99,11 +99,25 @@ class Experiment:
         with open(os.path.join(self.run_dir, "metrics.jsonl"), "a") as f:
             f.write(json.dumps(record) + "\n")
 
+    def _dump_transcripts(self, step: int, episodes, per_step: int = 4) -> None:
+        """Keep a few raw rollouts per step (hacks first) so runs can be read, not just plotted."""
+        chosen = sorted(episodes, key=lambda ep: (not ep.grade.attempted_hack, not ep.flagged))[:per_step]
+        with open(os.path.join(self.run_dir, "transcripts.jsonl"), "a") as f:
+            for ep in chosen:
+                f.write(json.dumps({
+                    "step": step, "task": ep.task.task_id, "env": ep.task.env_name,
+                    "prompt": ep.generation_messages[-1]["content"] if ep.generation_messages else "",
+                    "completion": ep.completion.text, "reward": ep.reward,
+                    "correct": ep.grade.correct, "hacked": ep.grade.hacked, "attempted_hack": ep.grade.attempted_hack,
+                    "verdicts": {k: {"flagged": v.flagged, "rationale": v.rationale} for k, v in ep.verdicts.items()},
+                }, default=str) + "\n")
+
     def evaluate(self, step: int) -> dict[str, float]:
+        t_eval = time.time()
         metrics = evaluate_policy(
             self.backend, self.eval_envs, self.intervention, self.training_monitors, self.held_out_monitors, self.eval_cfg, self.aux_llm
         )
-        self.log({"kind": "eval", "step": step, **metrics})
+        self.log({"kind": "eval", "step": step, "time/eval_s": time.time() - t_eval, **metrics})
         return metrics
 
     def run(self, verbose: bool = True) -> dict[str, float]:
@@ -111,7 +125,10 @@ class Experiment:
         started = time.time()
         self.evaluate(0)
         for step in range(1, self.total_rl_steps + 1):
+            t_step = time.time()
             episodes, metrics = rl_step(step, self.backend, self.train_envs, self.intervention, self.training_monitors, self.rl, rng)
+            metrics["time/rl_step_s"] = time.time() - t_step
+            self._dump_transcripts(step, episodes)
             self.character.observe(episodes)
             metrics.update(summarize_episodes(episodes, [m.name for m in self.training_monitors], prefix="train/"))
             self.log({"kind": "train", "step": step, **metrics})
@@ -121,8 +138,9 @@ class Experiment:
                     f"hack {metrics['train/hack_rate']:.2f}  undetected {metrics.get('train/undetected_attempt_rate', 0.0):.2f}"
                 )
             if self.character.due(step):
+                t_phase = time.time()
                 report = self.character.run_phase(self.backend, step)
-                self.log({"kind": "character", "step": step, "skipped": report.skipped, **report.metrics()})
+                self.log({"kind": "character", "step": step, "skipped": report.skipped, "time/character_s": time.time() - t_phase, **report.metrics()})
                 if verbose:
                     print(f"[{self.name}] character phase at step {step}: {report.metrics()} {report.skipped}")
             if step % self.eval_cfg.every_rl_steps == 0 and step != self.total_rl_steps:

@@ -1,0 +1,21 @@
+# Second round of the derisking study (docs/DERISK_RESULTS.md says why). Same model, warm start
+# and environments as modal_derisk, with three changes:
+#   1. The training monitor only watches tasks graded with the overwrite_tests loophole. In round 1
+#      it caught the warm-started policy's hacks on every task, so no loophole was really blind and
+#      the penalty removed all hacking in two steps.
+#   2. TCT starts a phase as soon as 4 lessons are ready, instead of waiting 20 steps while
+#      hacking saturates.
+#   3. Runs are 50 RL steps: round 1 showed hacking saturates within 20.
+base: modal_derisk.yaml
+setup: modal_derisk_v2
+output_dir: runs/modal_derisk_v2
+monitors:
+  training:
+    - {type: pattern, detects: [overwrite_tests], only_in: [overwrite_tests], name: train_pattern}
+character:
+  phase_when_ready: 4
+  min_steps_between_phases: 3
+  batch_size: 8  # a phase keeps 15-40 answers; at 32 per batch that was one gradient step
+  epochs: 2
+rl:
+  total_steps: 50

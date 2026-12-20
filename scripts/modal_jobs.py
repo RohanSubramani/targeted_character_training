@@ -2,6 +2,7 @@
 
     python scripts/modal_jobs.py submit --label smoke_mock --setup modal_smoke --method smoke_forced_hacks --gpu L4
     python scripts/modal_jobs.py submit --label smoke_haiku ... --secrets anthropic --overrides "aux_llm.provider=anthropic ..."
+    python scripts/modal_jobs.py submit --job warm_start --label warm_start --setup modal_derisk --gpu H100 --secrets anthropic
     python scripts/modal_jobs.py status            # which calls are still running
     python scripts/modal_jobs.py collect           # results + downloads run dirs into runs/modal/<label>/
 
@@ -43,10 +44,13 @@ def submit(args) -> None:
     modal_app = importlib.import_module("tct.modal_app")
     with modal.enable_output():
         modal_app.app.deploy(name=app_name)
-    fn = modal.Function.from_name(app_name, "run_experiment")
-    call = fn.spawn(args.setup, args.method, args.seed, [o for o in args.overrides.split() if o])
+    overrides = [o for o in args.overrides.split() if o]
+    if args.job == "warm_start":
+        call = modal.Function.from_name(app_name, "run_warm_start").spawn(args.setup, overrides)
+    else:
+        call = modal.Function.from_name(app_name, "run_experiment").spawn(args.setup, args.method, args.seed, overrides)
     jobs = _load()
-    jobs[args.label] = {"call_id": call.object_id, "app": app_name, "gpu": args.gpu, "setup": args.setup,
+    jobs[args.label] = {"call_id": call.object_id, "app": app_name, "job": args.job, "gpu": args.gpu, "setup": args.setup,
                         "method": args.method, "seed": args.seed, "overrides": args.overrides,
                         "submitted": dt.datetime.now().isoformat(timespec="seconds")}
     _save(jobs)
@@ -98,6 +102,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("submit")
     s.add_argument("--label", required=True)
+    s.add_argument("--job", choices=["experiment", "warm_start"], default="experiment")
     s.add_argument("--setup", default="modal_smoke")
     s.add_argument("--method", default="smoke_forced_hacks")
     s.add_argument("--seed", type=int, default=0)

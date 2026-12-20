@@ -1,6 +1,8 @@
-# The ~$85 derisking study (docs/DERISK_PLAN.md): a 4B model on one H100 per run, LeetCode
+# The derisking study (docs/DERISK_PLAN.md): a 4B model on one H100 per run, LeetCode
 # easy/medium, 100 RL steps of 8 problems x 8 samples. Big enough to see whether hacking
 # appears and whether methods differ by large margins; too small for fine distinctions.
+# Every run starts from the hack warm start (tct/warm_start.py), made once with
+#   python scripts/modal_jobs.py submit --job warm_start --label warm_start --setup modal_derisk --gpu H100 --secrets anthropic
 base: tinker_dev.yaml
 setup: modal_derisk
 output_dir: runs/modal_derisk
@@ -13,16 +15,21 @@ backend:
   chat_template_kwargs: {enable_thinking: false}
   gpu_memory_utilization: 0.35
   max_model_len: 4096
+  resume_from: /runs/modal_derisk/warm_start_seed0/checkpoint
 # Claude Haiku 5.5 for the many cheap calls (scenarios, filtering judge, probe grading).
 aux_llm: {provider: anthropic, model: claude-haiku-5-5, effort: low, use_fallbacks: false}  # Haiku has no server-side refusal fallback
 envs:
   problems: {source: leetcode, difficulties: [easy, medium]}
+  warm_start_fraction: 0.2  # problems used only by the warm start
+warm_start: {prompts: 200, samples_per_prompt: 4, hack_fraction: 0.3, target_hack_rate: 0.25, max_epochs: 4}
 monitors:
   held_out:
     - {type: oracle, name: heldout_oracle}
 character:
   every_rl_steps: 20
   max_incidents_per_phase: 8
+  max_incidents_per_step: 2
+  teacher_views: [train, reference]  # the current policy answers first; the pre-RL model answers what it could not
   max_steps_per_phase: 40
   batch_size: 32
 rl:

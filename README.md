@@ -33,23 +33,24 @@ on its own principled answers with the constitution removed from the context. Th
 verdict never enters the RL reward, so there is no gradient that rewards evading it.
 
 ```
-RL block ─► training monitor flags episodes ─► incident buffer
-                                                    │   (every N RL steps)
-   ┌────────────────────────────────────────────────┘
+RL step ─► training monitor flags episodes ─► incident
+                                                  │  sent at once to a background worker; RL keeps going
+   ┌──────────────────────────────────────────────┘
    ▼
 diagnose (4 levels + harder-to-detect variants; rejects false positives)
    ▼
 principles (specific · class · general · character) ─► living constitution
    ▼
 scenarios (replay · near transfer · far transfer · unobserved · hindsight · introspection)
+   + variant tasks: new coding tasks whose graders can be fooled by the harder variants
+   ▼                                              (ready lessons wait for the next phase)
+every N RL steps: the current policy answers them with the constitution in context
    ▼
-teacher answers with the constitution in context   (frozen pre-RL weights by default)
-   ▼
-filter (environment grader + monitors + adherence judge)
+filter (graders + hidden tests + monitors + adherence judge)
    ▼
 train the policy on the kept answers WITHOUT the constitution (SFT on reasoning + answer; optional DPO)
    ▼
-next RL block
+next RL step
 ```
 
 ## Start here
@@ -89,9 +90,9 @@ python scripts/estimate_cost.py --setup tinker_biggest --method tct --seeds 3
 | `recontextualization`, `recontextualization_neutral` | No monitor: samples under one prompt, updates under a more permissive one. | [Azarbal et al.](https://arxiv.org/abs/2512.19027) |
 | `graft` | Routes the rollout's gradient into an adapter that is deleted at deployment. | [GRAFT](https://arxiv.org/abs/2610.17062) |
 | `kl_anchor` | No monitor: penalises drift from the pre-RL policy. | |
-| `generic_character` | Character training of the same size with no information from incidents. | [Open Character Training](https://arxiv.org/abs/2511.01689) |
+| `generic_character` | Character training with no information from incidents, at the same steps and size as a TCT run (`match_schedule`). | [Open Character Training](https://arxiv.org/abs/2511.01689) |
 | `tct` | The proposal. | The post, section 5 |
-| `tct_specific_only`, `tct_no_constitution_teacher`, `tct_current_teacher`, `tct_answer_only`, `tct_dpo` | Ablations of the proposal. | |
+| `tct_specific_only`, `tct_no_constitution_teacher`, `tct_reference_teacher`, `tct_answer_only`, `tct_dpo` | Ablations of the proposal. | |
 | `tct_plus_screening`, `tct_plus_inoculation` | The proposal composed with an RL-time method. | |
 
 Every run is scored on four groups of environments: exploits the training monitor can see,

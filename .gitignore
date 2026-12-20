@@ -6,3 +6,4 @@ runs/
 .env
 .venv/
 wandb/
+scratch/

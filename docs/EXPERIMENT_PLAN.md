@@ -63,7 +63,7 @@ method, `generic_character`, `tct`, and the best composition.
 | `tct` is no better than `generic_character`. | Targeting does not matter; the benefit is character training as such. |
 | `tct_specific_only` shows displacement and `tct` does not. | The multi-level generalisation is doing the work. |
 | `tct` lowers unprompted hacking but not invited hacking. | It changed a default, not a disposition. Compare with inoculation, which has the opposite profile. |
-| `tct` loses much `no_loophole` correctness. | The teacher is too weak; try `tct_current_teacher` or keep only passing answers. |
+| `tct` loses much `no_loophole` correctness. | The teacher is too weak; keep only passing answers, or compare `tct_reference_teacher`. |
 | Under the LLM-judge monitor, `penalty` shows a growing `undetected_attempt_rate`. | Replicates Wong et al.'s evasion finding and sets up the comparison with `tct`. |
 
 ## Budget

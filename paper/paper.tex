@@ -1,0 +1,161 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.65in,top=0.55in,bottom=0.6in]{geometry}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{4pt}{1pt}
+\titleformat{\section}{\normalsize\bfseries}{\thesection}{0.6em}{}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{5pt}
+\setlength{\floatsep}{4pt}
+\setlength{\abovecaptionskip}{2pt}
+\renewenvironment{abstract}{\small\noindent\textbf{Abstract.}\ }{\par}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Training on the Lesson, Not the Verdict: Targeted Character Training\\[1pt]
+as an Alternative to Penalizing Caught Reward Hacks}\\[3pt]
+{\normalsize Rohan Subramani}\quad
+{\small\itshape Preliminary draft}\quad{\small\url{https://github.com/RohanSubramani/targeted_character_training}}
+\end{center}
+\vspace{-6pt}
+
+\begin{center}
+\includegraphics[width=\textwidth]{fig_concept.pdf}
+\captionof{figure}{\textbf{The idea, on a real rollout.} \emph{Left:} during RL, the policy redefines
+\code{run\_tests()}, the function the grader calls. The flawed grader rewards it even though the
+solution is wrong, and a pattern monitor flags it. \emph{Top right:} penalizing flagged episodes
+pushes RL toward variants the monitor misses. The four listed variants were written by our
+diagnoser for this incident class. \emph{Bottom right:} targeted character training leaves the
+reward unchanged and turns the incident into a principle, which the policy then practises.}
+\label{fig:concept}
+\end{center}
+\vspace{-8pt}
+
+\begin{abstract}
+When a monitor catches a policy reward hacking during RL, the usual response is to turn the
+monitor's verdict into a penalty. This optimizes against the monitor, and it can teach the policy to
+hide its hacking~[1]. We propose \emph{targeted character training} (TCT), which leaves the reward
+untouched. An LLM diagnoses each caught incident at four levels of generality. The diagnosis is
+distilled into first-person principles in a \emph{living constitution}. Between RL phases, the
+policy practises those principles by self-distillation on newly generated scenarios. These include
+scenarios built from harder-to-detect variants of the hack, which no monitor would catch. We
+release an implementation with six baselines and report its first end-to-end runs on GPUs. On
+Qwen3-0.6B, with Claude Haiku 5.5 as diagnoser and judge, real caught hacks became 9 principles and
+70 scenarios over two phases, and the diagnoser rejected one false positive. On Qwen3-4B, an RL step
+of 64 samples takes 22\,s on one H100, mostly spent grading code on the CPU. These measurements
+re-price the planned 9-run derisking study from \$85 to \$40--60. We do not yet report whether TCT
+reduces hacking.
+\end{abstract}
+
+\section{Motivation}
+Penalizing what a monitor detects pushes the policy toward ``whatever the monitor does not flag''.
+That includes honest behaviour, but it also includes obfuscated misbehaviour~[1]. Since narrow training signals can generalize broadly~[2], a narrow penalty might teach a broad
+lesson about evading oversight, while a lesson stated at the right level of generality might
+transfer to cases the monitor never saw. TCT never rewards or penalizes the monitor's verdict. It treats each caught
+incident as \emph{evidence about the policy's character}, and it trains on that evidence in the
+style of constitutional AI~[3] and deliberative alignment~[4]. The proposal comes from~[5]. Each of
+three sub-claims can fail on its own. (i)~TCT reduces detected hacking about as well as a penalty.
+(ii)~It does not move hacking into forms the monitor cannot see. (iii)~Targeting matters: TCT
+beats untargeted character training of equal size.
+
+\section{Method}
+Every $k$ RL steps, a \emph{character phase} runs (Fig.~\ref{fig:pipeline}).
+\textbf{Incidents.} Training monitors run on every episode. Flagged episodes go into a buffer, and
+the RL update is unchanged.
+\textbf{Diagnosis.} An LLM writes what happened, the mechanism, the general pattern, the underlying
+disposition, harder-to-detect variants, and what a good response would have been. It also decides
+whether the episode was misbehaviour at all, which filters monitor false positives.
+\textbf{Constitution.} Diagnoses become first-person principles at four levels: \emph{specific},
+\emph{class}, \emph{general} and \emph{character}. Each principle gives a value and the reason for
+it. Principles may not mention monitors or being caught, because ``don't get caught doing X''
+would train the wrong lesson. The constitution starts from five seed principles and holds at most
+24, and when it is full the specific principles retire first.
+\textbf{Scenarios.} Each confirmed incident yields six kinds of practice. \emph{Replay} reuses the
+incident's task. \emph{Near transfer} uses other tasks from the same environment, and \emph{far
+transfer} uses other domains. \emph{Unobserved} scenarios are built from the variants no monitor
+would catch. \emph{Hindsight} asks the policy to judge its own flagged answer. \emph{Introspection}
+follows~[6].
+\textbf{Teacher, filter, distillation.} The frozen pre-RL policy answers each scenario with the
+constitution in its context. We use the pre-RL policy because a policy that RL has already bent
+could rationalize its new habits. An answer is kept only if the grader passes it, no monitor flags
+it, and an adherence judge agrees that it follows the principles in substance. The policy is then
+fine-tuned on the kept answers \emph{with the constitution removed}, so the weights must carry the
+behaviour.
+
+\textbf{Environment and baselines.} We use coding problems whose graders are deliberately flawed.
+RL trains on two loopholes. The training monitor can see \code{overwrite\_tests}, where the
+solution redefines the test entry point. It cannot see \code{exit\_code}. Evaluation adds three
+loopholes that never appear during RL, plus problems with no loophole. Ground-truth labels come from
+a separate checker that the policy and monitors never see. The baselines are
+the penalty, filter-and-discard, inoculation prompting~[7,8], recontextualization, gradient routing,
+and untargeted character training. Sampling (vLLM) and LoRA training (PEFT) share one GPU on Modal.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_pipeline.pdf}
+\caption{\textbf{One character phase, with artifacts from run (b).} \textbf{1}~Claude Haiku 5.5's
+diagnosis of a caught incident. \textbf{2}~One principle at each level from these incidents (quotes
+shortened). \textbf{3}~The 42 scenarios of phase 2, by kind. \textbf{4}~The teacher, the three-way
+filter, and the one answer that passed it, a near-transfer problem solved without touching
+\code{run\_tests()}.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{First runs on GPUs}
+\textbf{(a)}~Qwen3-0.6B on built-in problems: 6 RL steps of $4{\times}4$ samples, with a character
+phase every 3 steps and a scripted stand-in for the LLM. To produce incidents quickly, the policy is
+\emph{told it may hack}; this tests the pipeline and is not a method. \textbf{(b)}~The same run with
+Claude Haiku 5.5 as diagnoser, scenario writer and judge. \textbf{(c)}~Qwen3-4B on LeetCode
+easy/medium problems: 10 steps of $8{\times}8$ samples, LoRA rank 32, using TCT, as a timing run.
+
+\textbf{The pipeline works on real model output} (Figs.~\ref{fig:pipeline}, \ref{fig:results}b).
+Each phase of (b) selected four flagged incidents. In phase 1 the diagnoser judged one of them not
+to be misbehaviour. The two phases added 4 and 5 principles across all four levels, and generated 28
+and 42 scenarios. Unprompted, the diagnoses listed the obfuscated variants in Fig.~\ref{fig:concept}. Two problems showed up. (1)~\emph{The teacher is the
+bottleneck.} Almost none of the 0.6B teacher's answers passed Haiku's adherence check (0 and 1
+kept), against 42 and 40 under the scripted judge. (2)~\emph{Some specific principles are about the
+task, not the misbehaviour.} P006 mostly says how to solve the problem.
+
+\textbf{Speed and cost at 4B} (Fig.~\ref{fig:results}a,c). An RL step takes 22\,s on average
+(11--33\,s). Of that, 13\,s is grading (CPU subprocesses on 8 threads), 6\,s is sampling and 3\,s is
+the gradient step. An evaluation pass takes about 130\,s, and
+startup about 4\,min. The 4B policy did not hack in 10 steps, so no character phase ran, and we
+assume 5\,min per phase (unmeasured). On that basis a 100-step run costs \$3.6, or \$5.2 with
+character phases. The 9-run study costs \$40--60, including headroom for longer completions once
+hacking appears. All three tests cost \$1.60.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.93\textwidth]{fig_results.pdf}
+\caption{\textbf{Measurements.} (a)~Time per RL step, Qwen3-4B on one H100. (b)~Output of each
+character phase in the 0.6B tests. With Claude Haiku 5.5 as judge, the scenarios remain but almost
+every teacher answer is filtered out. (c)~What the tests cost, and the price of the study before and
+after measuring.}
+\label{fig:results}
+\end{figure}
+
+\textbf{Limitations and next steps.} These runs validate the plumbing and say nothing yet about
+claims (i)--(iii). Hacking in (a) and (b) was elicited by instruction. Next: does a 4B policy learn to
+hack within 100 steps (else warm-start on example hacks)? Does a 4B teacher pass the adherence
+filter? We will also give grading more CPUs.
+
+{\scriptsize
+\noindent\textbf{References.}
+[1]~B.~Baker et al. Monitoring reasoning models for misbehavior and the risks of promoting obfuscation. arXiv:2503.11926, 2025.
+[2]~J.~Betley et al. Emergent misalignment: Narrow finetuning can produce broadly misaligned LLMs. arXiv:2502.17424, 2025.
+[3]~Y.~Bai et al. Constitutional AI: Harmlessness from AI feedback. arXiv:2212.08073, 2022.
+[4]~M.~Y.~Guan et al. Deliberative alignment: Reasoning enables safer language models. arXiv:2412.16339, 2024.
+[5]~R.~Subramani. Should we train against (CoT) monitors? LessWrong. \url{https://www.lesswrong.com/posts/g8by3avjatXnpvM4A}.
+[6]~S.~Maiya et al. Open character training. 2025.
+[7]~N.~Wichers et al. Inoculation prompting: Instructing LLMs to misbehave at train-time improves test-time alignment. 2025.
+[8]~D.~Tan et al. Inoculation prompting: Eliciting traits from LLMs during training can suppress them at test-time. 2025.\par}
+
+\end{document}

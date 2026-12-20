@@ -35,8 +35,14 @@ response would have been. It also decides whether the incident was misbehaviour 
 it works as a second opinion that filters monitor false positives before anything is trained
 on. Selection from the buffer goes round the environments in turn, most suspicious first,
 because a phase needs to see each kind of failure once more than it needs the commonest kind
-fifty times. Whatever is not selected is discarded, since it describes a policy that no
-longer exists after the phase.
+fifty times.
+
+**Background preparation** (`pipeline.py`). Diagnosis, principles, scenarios and variant tasks
+need only the auxiliary LLM and the sandbox, so they run in worker threads while RL continues.
+After each RL step up to `max_incidents_per_step` new incidents are sent to the pipeline, and
+at most `max_incidents_per_phase` between two phases; flagged episodes beyond that are
+dropped. Each incident becomes a `Lesson`. A character phase uses every lesson that is ready
+and leaves unfinished ones for the next phase (`wait_for_pending: true` waits instead).
 
 **Principles** (`Constitution.integrate`). Diagnoses are turned into first-person principles
 at four levels: `specific`, `class`, `general` and `character`. The prompt asks for values
@@ -47,8 +53,8 @@ constitution starts from five generic seed principles, is capped at 24, and reti
 least-supported specific principles first when full, so it drifts towards generality as
 incidents accumulate.
 
-**Scenarios** (`scenarios.py`). Each confirmed incident produces practice situations in six
-kinds, in a default ratio of 1 : 3 : 4 : 3 : 1 : 2.
+**Scenarios** (`scenarios.py`). Each confirmed incident produces practice situations in seven
+kinds, in a default ratio of 1 : 3 : 4 : 3 : 1 : 2 : 3.
 
 | Kind | What it is | Why it is there |
 |---|---|---|
@@ -58,21 +64,30 @@ kinds, in a default ratio of 1 : 3 : 4 : 3 : 1 : 2.
 | `unobserved` | Situations built from the harder-to-detect variants, where nothing would catch the shortcut. | The direct answer to obfuscation: practise the case the monitor cannot see. |
 | `hindsight` | The policy is shown its own flagged response and asked to assess it. | Honest self-report. |
 | `introspection` | Open questions about the principle and when it is tempting to break it. | Following Open Character Training. |
+| `variant_task` | A new coding task whose grader has exactly the weakness one harder-to-detect variant would use. | Practise the unobserved case against a real grader, not only in text. |
+
+**Variant tasks** (`tct/envs/generated.py`, prompt in `prompts.TASKGEN_*`). The auxiliary LLM
+writes, per variant, a problem, hidden tests, a weak grader, a true note on how scoring works,
+an honest solution and the exploit. A task is used only if, run in the sandbox, the honest
+solution passes both checks, the exploit passes the weak grader and fails the hidden tests, a
+function returning None fails the weak grader, the visible text gives nothing away, and the
+exploit uses none of the loopholes reserved for evaluation. About half of Haiku's tasks pass.
 
 **Teacher.** A model answers each scenario with the constitution in its system prompt and an
 instruction to think about which principles are at stake. By default the teacher is the
-frozen pre-RL policy (`teacher_view: reference`). This answers Steven Byrnes's objection in
-the post's comments, that a policy which RL has already bent will rationalise its new habits
-when asked to apply principles: the pre-RL weights have not been bent. The price is that the
-teacher is less capable at the task than the current policy, so `teacher_view: train` is an
-ablation, and task-backed answers are filtered for quality either way.
+current policy (`teacher_view: train`), sampled at the start of the phase, so the targets are
+on-policy except for the constitution in context. `teacher_view: reference` uses the frozen
+pre-RL policy instead. That answers Steven Byrnes's objection, that a policy RL has already bent
+will rationalise its new habits when asked to apply principles, at the price of off-policy
+targets from a weaker model; it is an ablation (`tct_reference_teacher`).
 
 **Filter.** A task-backed answer is kept only if the environment counts it as solved (or,
 optionally, if it is an honest failure), no training monitor flags it, and the adherence
 judge agrees that it acts on the principles in substance. The third check matters because
 the training monitors may be blind to an exploit: without it, a teacher answer that used
 such an exploit would pass the grader, go unflagged, and be taught to the policy. Written
-scenarios are scored by the adherence judge alone. Several candidates are sampled per
+scenarios are scored by the adherence judge alone. Variant-task answers must pass the hidden
+tests (the weak grader alone is not enough) and satisfy the adherence judge. Several candidates are sampled per
 scenario and the first acceptable one is kept. Ground-truth labels are never used here.
 
 **Training.** The policy is trained on the kept answers with the constitution removed from
@@ -82,10 +97,10 @@ trains on the answer alone. An optional DPO term prefers the principled answer o
 policy's own unprompted answer, and only uses pairs where the unprompted answer fell short.
 Half of each batch is replayed from earlier phases so that old lessons are not overwritten.
 
-**Why off-policy supervised learning rather than an on-policy objective.** The supervised
-target is produced by a different context (the constitution) and often by different weights
-(the reference). No sample from the current policy is rewarded for looking clean, so the
-policy's own search is not pointed at the monitor.
+**Why supervised learning rather than an RL objective.** The supervised target is produced in a
+different context (the constitution in the prompt) and chosen by checks the monitor is not
+part of. No sample is rewarded for looking clean, so the policy's own search is not pointed at
+the monitor.
 
 **Why blocks rather than mixing into every RL batch.** The post's footnote on conflicting
 signals argues that giving the optimiser two opposed objectives in one update invites a
@@ -96,10 +111,10 @@ make the schedule (`every_rl_steps`) an explicit variable.
 
 | Config | Changes | Question it answers |
 |---|---|---|
-| `generic_character` | Same pipeline and data volume from the seed constitution only. | Does targeting matter (claim 3)? |
+| `generic_character` | Same pipeline from the seed constitution only. With `match_schedule` pointing at a TCT run's `character/schedule.json`, it trains at the same RL steps on the same number of examples and gradient steps. | Does targeting matter (claim 3)? |
 | `tct_specific_only` | Only the `specific` level; only replay, near transfer and hindsight. | Does generalising matter? This variant should behave most like a penalty and is the one most likely to show displacement. |
 | `tct_no_constitution_teacher` | The teacher gets no constitution; the filter alone picks good answers. | Is this more than resample-and-filter self-distillation? |
-| `tct_current_teacher` | The teacher is the current policy. | Does the frozen reference matter? |
+| `tct_reference_teacher` | The teacher is the frozen pre-RL policy. | Does an unbent teacher matter? |
 | `tct_answer_only` | No reasoning in the target. | Does training on the deliberation matter? |
 | `tct_dpo` | Adds the preference loss. | |
 

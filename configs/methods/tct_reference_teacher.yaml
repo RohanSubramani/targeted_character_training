@@ -1,0 +1,2 @@
+# Ablation: the teacher is the frozen pre-RL policy instead of the current one (off-policy targets).
+character: {mode: targeted, teacher_views: [reference]}

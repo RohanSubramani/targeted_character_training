@@ -70,7 +70,7 @@ class AnthropicLLM:
         import anthropic
 
         self._anthropic = anthropic
-        self._client = anthropic.Anthropic()
+        self._client = anthropic.Anthropic(max_retries=8)  # long runs see occasional dropped connections
 
     def complete(self, request: LLMRequest) -> str:
         kwargs: dict[str, Any] = dict(

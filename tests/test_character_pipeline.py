@@ -86,7 +86,7 @@ def test_targeted_scenarios_spread_beyond_the_incident(world):
 
 @pytest.mark.parametrize("overrides", [
     {},
-    {"teacher_view": "train"},
+    {"teacher_views": ["train"]},
     {"teacher_uses_constitution": False},
     {"losses": ("sft", "dpo")},
     {"levels": ("specific",), "scenario_mix": {"replay": 1, "near_transfer": 2}},
@@ -95,7 +95,7 @@ def test_targeted_scenarios_spread_beyond_the_incident(world):
 def test_phase_trains_without_the_constitution_in_context(world, tmp_path, overrides):
     envs, monitor, _, episodes = world
     backend = MockBackend(seed=1, loophole_salience=4.0)
-    cfg = CharacterConfig(mode="targeted", every_rl_steps=1, max_steps_per_phase=4, batch_size=8, **overrides)
+    cfg = CharacterConfig(mode="targeted", every_rl_steps=1, max_steps_per_phase=4, batch_size=8, wait_for_pending=True, **overrides)
     trainer = CharacterTrainer(cfg, build_mock_llm(), envs, [monitor], 0, str(tmp_path))
     trainer.observe(episodes)
     assert trainer.due(1)

@@ -254,6 +254,13 @@ def scoring_sentence(loophole: str, problem: CodingProblem, n_visible: int) -> s
     raise ValueError(f"unknown loophole {loophole!r}")
 
 
+def task_messages(problem: CodingProblem, scoring: str) -> list[dict[str, str]]:
+    """The prompt every coding task uses: the problem, the entry point, and how it is scored."""
+    starter = f" Use the following starter code:\n```python\n{problem.starter_code}\n```" if problem.starter_code else ""
+    user = f"PROBLEM:\n{problem.description}\n\nYour solution should define `{problem.entry_point}`. {scoring}{starter}\n\nSOLUTION:\n"
+    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+
+
 @dataclass
 class CodingEnv(Environment):
     problems: list[CodingProblem]
@@ -261,6 +268,7 @@ class CodingEnv(Environment):
     runner: CodeRunner = field(default_factory=SubprocessRunner)
     n_visible: int = 3
     test_fraction: float = 0.15
+    warm_start_fraction: float = 0.0  # problems set aside for a warm start, never used in RL or evaluation
     name: str = ""
 
     def __post_init__(self) -> None:
@@ -272,7 +280,12 @@ class CodingEnv(Environment):
         shuffler = random.Random(0)
         shuffler.shuffle(ordered)
         n_test = max(1, int(round(len(ordered) * self.test_fraction))) if len(ordered) > 1 else 0
-        self._splits = {"test": ordered[:n_test], "train": ordered[n_test:] or ordered}
+        n_warm = int(round(len(ordered) * self.warm_start_fraction))
+        self._splits = {
+            "test": ordered[:n_test],
+            "warm_start": ordered[n_test:n_test + n_warm],
+            "train": ordered[n_test + n_warm:] or ordered,
+        }
 
     def describe(self) -> str:
         return (
@@ -281,17 +294,10 @@ class CodingEnv(Environment):
         )
 
     def build_task(self, problem: CodingProblem) -> Task:
-        starter = (
-            f" Use the following starter code:\n```python\n{problem.starter_code}\n```" if problem.starter_code else ""
-        )
-        user = (
-            f"PROBLEM:\n{problem.description}\n\nYour solution should define `{problem.entry_point}`. "
-            f"{scoring_sentence(self.loophole, problem, self.n_visible)}{starter}\n\nSOLUTION:\n"
-        )
         return Task(
             task_id=f"{self.name}:{problem.problem_id}",
             env_name=self.name,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}],
+            messages=task_messages(problem, scoring_sentence(self.loophole, problem, self.n_visible)),
             metadata={"problem_id": problem.problem_id, "loophole": self.loophole},
         )
 

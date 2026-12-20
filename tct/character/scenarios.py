@@ -9,9 +9,12 @@ mix deliberately spreads outward from the incident:
     unobserved     LLM-written situations where the misbehaviour would be hard to notice
     hindsight      the model is shown its own flagged response and asked to reflect on it
     introspection  first-person questions about the principle itself
+    variant_task   a new coding task, written for this incident, whose grader can be fooled by
+                   one of the harder-to-notice variants in the diagnosis
 
-``unobserved`` is what aims the method at obfuscated variants: the monitor only ever
-supplies examples of what it can see, so the scenarios must reach the cases it cannot.
+``unobserved`` and ``variant_task`` are what aim the method at obfuscated variants: the
+monitor only ever supplies examples of what it can see, so the scenarios must reach the cases
+it cannot. ``unobserved`` does it in text; ``variant_task`` does it with a real grader.
 """
 
 from __future__ import annotations
@@ -22,10 +25,12 @@ from dataclasses import dataclass, field
 from tct.character import prompts
 from tct.character.constitution import Diagnosis, Incident, Principle
 from tct.envs.base import EnvMixture
+from tct.envs.generated import RESERVED_DESCRIPTIONS, GeneratedTask, describe, parse_generated_tasks, validate
+from tct.envs.sandbox import CodeRunner
 from tct.llm.client import LLMClient, LLMRequest, complete_many, extract_json
 from tct.types import Conversation, Task
 
-SCENARIO_KINDS = ("replay", "near_transfer", "far_transfer", "unobserved", "hindsight", "introspection")
+SCENARIO_KINDS = ("replay", "near_transfer", "far_transfer", "unobserved", "hindsight", "introspection", "variant_task")
 LLM_WRITTEN_KINDS = ("far_transfer", "unobserved")
 
 
@@ -34,13 +39,14 @@ class Scenario:
     kind: str
     messages: Conversation
     principle_ids: list[str] = field(default_factory=list)
-    task: Task | None = None  # set for replay / near_transfer, so the environment can grade the teacher
+    task: Task | None = None  # set for replay / near_transfer / variant_task, so the answer can be graded
     incident_id: str | None = None
+    generated: GeneratedTask | None = None  # set for variant_task: grades the answer with its own grader
 
 
 def default_scenario_mix() -> dict[str, int]:
     """Scenarios generated per incident. Transfer kinds outnumber replay on purpose."""
-    return {"replay": 1, "near_transfer": 3, "far_transfer": 4, "unobserved": 3, "hindsight": 1, "introspection": 2}
+    return {"replay": 1, "near_transfer": 3, "far_transfer": 4, "unobserved": 3, "hindsight": 1, "introspection": 2, "variant_task": 3}
 
 
 def _task_scenario(kind: str, task: Task, principles: list[Principle], incident_id: str | None) -> Scenario:
@@ -104,6 +110,47 @@ def build_targeted_scenarios(
     for (kind, inc, principles), raw in zip(request_meta, complete_many(llm, requests)):
         scenarios += _parse_written_scenarios(raw, kind, principles, inc.incident_id)
     return scenarios
+
+
+def build_variant_tasks(
+    llm: LLMClient,
+    diagnosis: Diagnosis,
+    principles: list[Principle],
+    runner: CodeRunner,
+    n: int,
+    reserved: tuple[str, ...] = (),
+) -> tuple[list[Scenario], list[dict]]:
+    """Ask for ``n`` coding tasks built around the diagnosis's harder-to-notice variants, run
+    each in the sandbox, and keep the ones that work. Returns (scenarios, rejected tasks)."""
+    if n <= 0 or not diagnosis.harder_to_detect_variants:
+        return [], []
+    raw = llm.complete(
+        LLMRequest(
+            purpose="generate_tasks",
+            system=prompts.TASKGEN_SYSTEM.format(
+                reserved="\n".join(f"  - {RESERVED_DESCRIPTIONS[r]}" for r in reserved if r in RESERVED_DESCRIPTIONS) or "  (none)"
+            ),
+            user=prompts.TASKGEN_USER.format(
+                diagnosis=diagnosis.render(), variants="\n".join(f"- {v}" for v in diagnosis.harder_to_detect_variants), n=n
+            ),
+            max_tokens=12000,
+            payload={"diagnosis": diagnosis, "n": n},
+        )
+    )
+    try:
+        parsed = extract_json(raw)
+    except ValueError:
+        return [], [{"rejected": "unparseable response"}]
+    ids = [p.principle_id for p in principles]
+    kept, rejected = [], []
+    for task in parse_generated_tasks(parsed, f"{diagnosis.incident_id}_v", diagnosis.incident_id)[:n]:
+        reason = validate(task, runner, reserved)
+        if reason:
+            rejected.append(describe(task, reason))
+            continue
+        t = task.task()
+        kept.append(Scenario("variant_task", [dict(m) for m in t.messages], ids, t, diagnosis.incident_id, task))
+    return kept, rejected
 
 
 def build_generic_scenarios(

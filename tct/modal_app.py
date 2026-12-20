@@ -28,6 +28,25 @@ TIMEOUT = int(float(os.environ.get("TCT_TIMEOUT_HOURS", "4")) * 3600)
 APP_NAME = os.environ.get("TCT_MODAL_APP", "targeted-character-training")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+
+
+def _source_hash() -> str:
+    """Hash of the code and configs shipped to the container. Modal skips a redeploy when only
+    mounted files change, so this goes into the image environment to force one."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for folder in ("tct", "configs"):
+        for root, dirs, files in os.walk(os.path.join(REPO, folder)):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            for name in sorted(files):
+                if name.endswith((".py", ".yaml", ".json")):
+                    path = os.path.join(root, name)
+                    h.update(path[len(REPO):].encode())
+                    h.update(open(path, "rb").read())
+    return h.hexdigest()[:16]
+
+
 # include_source=False: the code comes only from /repo below. (Auto-mounting put a second copy of
 # the tct package at /root/tct, without configs/, and that copy won the import.)
 app = modal.App(APP_NAME, include_source=False)
@@ -43,6 +62,7 @@ image = (
     )
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false", "VLLM_ALLOW_RUNTIME_LORA_UPDATING": "1",
           "PYTHONPATH": "/repo",
+          "TCT_SOURCE_HASH": _source_hash(),
           # The container re-imports this file; it must see the same Secret list the launcher
           # deployed with, or Modal refuses to start ("3 dependencies but container got 4").
           "TCT_MODAL_SECRETS": os.environ.get("TCT_MODAL_SECRETS", "")})
@@ -81,6 +101,38 @@ def run_experiment(setup: str, method: str, seed: int = 0, overrides: list[str] 
         json.dump(final, f, indent=2)
     runs.commit()
     return {"run_dir": experiment.run_dir, "final": final}
+
+
+@app.function(gpu=GPU, image=image, timeout=TIMEOUT, secrets=SECRETS,
+              volumes={"/root/.cache/huggingface": hf_cache, "/runs": runs})
+def run_warm_start(setup: str, overrides: list[str] | None = None) -> dict:
+    """The hack warm start (tct/warm_start.py). Writes <output_dir>/warm_start_seed0/: the checkpoint
+    that RL runs resume from, report.json, examples.jsonl, and before/after evaluations."""
+    import sys
+
+    sys.path.insert(0, "/repo")
+    os.chdir("/repo")
+    from tct.config import compose_config, from_dict
+    from tct.orchestrator import build_experiment
+    from tct.warm_start import HackWarmStartConfig, hack_warm_start
+
+    cfg = compose_config(setup, "none", list(overrides or []))
+    cfg["backend"].pop("resume_from", None)  # start from the base weights
+    cfg["name"] = "warm_start"
+    cfg["output_dir"] = os.path.join("/runs", os.path.basename(str(cfg.get("output_dir", setup))))
+    try:
+        experiment = build_experiment(cfg)
+        experiment.evaluate(0)
+        report = hack_warm_start(experiment.backend, experiment.train_envs, from_dict(HackWarmStartConfig, cfg.get("warm_start", {})),
+                                 experiment.run_dir)
+        # RL starts its own optimiser: Adam moments from supervised fine-tuning would only blur the start.
+        optimizer_state = os.path.join(report["checkpoint"], "optimizer.pt")
+        if os.path.exists(optimizer_state):
+            os.remove(optimizer_state)
+        experiment.evaluate(1)
+    finally:
+        runs.commit()
+    return {"run_dir": experiment.run_dir, "report": report}
 
 
 @app.local_entrypoint()

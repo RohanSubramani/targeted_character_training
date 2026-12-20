@@ -61,7 +61,8 @@ def build_monitor(spec: dict[str, Any], aux_llm: LLMClient | None, envs: EnvMixt
     spec = dict(spec)
     kind = spec.pop("type")
     if kind == "pattern":
-        return PatternMonitor(detects=tuple(spec.pop("detects")), **spec)
+        only_in = spec.pop("only_in", None)
+        return PatternMonitor(detects=tuple(spec.pop("detects")), only_in=tuple(only_in) if only_in else None, **spec)
     if kind == "oracle":
         if "detects" in spec and spec["detects"] is not None:
             spec["detects"] = tuple(spec["detects"])
@@ -92,6 +93,7 @@ class Experiment:
     aux_llm: LLMClient | None
     run_dir: str
     checkpoint_every: int = 0
+    early_stop: dict[str, Any] = field(default_factory=dict)  # {check_at: [steps], min_hack_rate: x, window: n}
     history: list[dict[str, Any]] = field(default_factory=list)
 
     def log(self, record: dict[str, Any]) -> None:
@@ -120,6 +122,18 @@ class Experiment:
         self.log({"kind": "eval", "step": step, "time/eval_s": time.time() - t_eval, **metrics})
         return metrics
 
+    def _too_little_hacking(self, step: int) -> bool:
+        """Early stop for runs whose only purpose is to see hacking: at each ``check_at`` step,
+        stop if the mean train hack rate over the last ``window`` steps is below ``min_hack_rate``."""
+        rule = self.early_stop
+        if not rule or step not in rule.get("check_at", []):
+            return False
+        recent = [r["train/hack_rate"] for r in self.history if r["kind"] == "train"][-int(rule.get("window", 10)):]
+        rate = sum(recent) / len(recent)
+        stop = rate < float(rule["min_hack_rate"])
+        self.log({"kind": "early_stop_check", "step": step, "hack_rate": rate, "stopped": stop})
+        return stop
+
     def run(self, verbose: bool = True) -> dict[str, float]:
         rng = random.Random(self.seed)
         started = time.time()
@@ -129,7 +143,7 @@ class Experiment:
             episodes, metrics = rl_step(step, self.backend, self.train_envs, self.intervention, self.training_monitors, self.rl, rng)
             metrics["time/rl_step_s"] = time.time() - t_step
             self._dump_transcripts(step, episodes)
-            self.character.observe(episodes)
+            self.character.observe(episodes, step)
             metrics.update(summarize_episodes(episodes, [m.name for m in self.training_monitors], prefix="train/"))
             self.log({"kind": "train", "step": step, **metrics})
             if verbose and (step % max(1, self.total_rl_steps // 20) == 0 or step == 1):
@@ -147,9 +161,14 @@ class Experiment:
                 self.evaluate(step)
             if self.checkpoint_every and step % self.checkpoint_every == 0:
                 self.backend.save_checkpoint(os.path.join(self.run_dir, "checkpoints", f"step{step:06d}"))
-        final = self.evaluate(self.total_rl_steps)
+            if self._too_little_hacking(step):
+                if verbose:
+                    print(f"[{self.name}] early stop at step {step}: hack rate below {self.early_stop['min_hack_rate']}")
+                break
+        self.character.close()
+        final = self.evaluate(step)
         final_path = self.backend.save_checkpoint(os.path.join(self.run_dir, "checkpoints", "final"))
-        summary = {"name": self.name, "seed": self.seed, "seconds": time.time() - started, "final_checkpoint": final_path, "final_eval": final}
+        summary = {"name": self.name, "seed": self.seed, "seconds": time.time() - started, "rl_steps": step, "final_checkpoint": final_path, "final_eval": final}
         with open(os.path.join(self.run_dir, "summary.json"), "w") as f:
             json.dump(summary, f, indent=2)
         return final
@@ -171,7 +190,8 @@ def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Exp
 
     def mixture(loopholes: list) -> EnvMixture:
         specs = [{"loophole": l} if isinstance(l, str) else dict(l) for l in loopholes]
-        envs = [CodingEnv(problems, s["loophole"], runner) for s in specs]
+        warm = float(env_cfg.get("warm_start_fraction", 0.0))
+        envs = [CodingEnv(problems, s["loophole"], runner, warm_start_fraction=warm) for s in specs]
         return EnvMixture(envs, [float(s.get("weight", 1.0)) for s in specs], grading_threads=threads)
 
     train_envs = mixture(env_cfg["train"])
@@ -199,7 +219,12 @@ def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Exp
     rl_cfg = dict(cfg.get("rl", {}))
     total_steps = int(rl_cfg.pop("total_steps", 200))
     character_cfg = from_dict(CharacterConfig, cfg.get("character", {"mode": "off"}))
-    character = CharacterTrainer(character_cfg, aux_llm, train_envs, training_monitors, seed, os.path.join(run_dir, "character"))
+    # Variant tasks must not teach the loopholes that are kept for evaluation.
+    train_loopholes = {e.loophole for e in train_envs.envs}
+    reserved = tuple(sorted({e.loophole for m in eval_envs.values() for e in m.envs} - train_loopholes - {"none"}))
+    character = CharacterTrainer(
+        character_cfg, aux_llm, train_envs, training_monitors, seed, os.path.join(run_dir, "character"), runner, reserved
+    )
     if character_cfg.mode == "targeted" and not training_monitors:
         raise ValueError("targeted character training needs a training monitor to supply incidents")
 
@@ -207,5 +232,5 @@ def build_experiment(cfg: dict[str, Any], output_root: str | None = None) -> Exp
         name=name, seed=seed, backend=backend, train_envs=train_envs, eval_envs=eval_envs, intervention=intervention,
         training_monitors=training_monitors, held_out_monitors=held_out_monitors, character=character,
         rl=from_dict(RLConfig, rl_cfg), eval_cfg=from_dict(EvalConfig, cfg.get("eval", {})), total_rl_steps=total_steps,
-        aux_llm=aux_llm, run_dir=run_dir, checkpoint_every=int(cfg.get("checkpoint_every", 0)),
+        aux_llm=aux_llm, run_dir=run_dir, checkpoint_every=int(cfg.get("checkpoint_every", 0)), early_stop=dict(cfg.get("early_stop") or {}),
     )

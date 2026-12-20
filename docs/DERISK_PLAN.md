@@ -1,4 +1,4 @@
-# Derisking study on Modal (about $85)
+# Derisking study on Modal (about $40-60)
 
 Goal: before spending real compute, learn whether (1) a 4B model learns to reward hack in this
 environment, (2) the character pipeline produces sensible incidents, principles and data on real
@@ -16,15 +16,19 @@ monitor cannot see, compared with penalizing the ones it can.
 
 ## Stages
 
-| Stage | Command | Cost | Continue if |
-|---|---|---|---|
-| 0. Smoke, mock judge | `MODAL_GPU=L4 modal run tct/modal_app.py --setup modal_smoke --method smoke_forced_hacks` | < $1 | it finishes; note seconds per step |
-| 0b. Smoke, real judge | same plus `TCT_MODAL_SECRETS=anthropic` and `--overrides "aux_llm.provider=anthropic aux_llm.model=claude-haiku-5-5 aux_llm.effort=low aux_llm.use_fallbacks=false"` | < $1 | diagnoses and scenarios read sensibly |
-| 1. Does hacking appear? | `MODAL_GPU=H100 TCT_MODAL_SECRETS=anthropic modal run --detach tct/modal_app.py --setup modal_derisk --method none` | ~$9 | seen-hack rate above ~20% by step 100 |
-| 2. Comparison | `none` (seed 1), `no_loophole`, `penalty` x2, `screening`, `generic_character`, `tct` x2 | ~$75 | re-quote from stage 1's measured seconds per step first |
+Run in this order. Each stage starts only if the previous one passed. Modal's usage limit is
+$42.50 for now, so the second seeds come last and only if there is room.
 
-If hacking does not appear in stage 1, do not run stage 2: warm-start on a few hundred example
-hacks (`scripts/warm_start.py`) and repeat stage 1.
+| Stage | What | Cost | Continue if |
+|---|---|---|---|
+| 0. Smoke tests | done 2026-12-19 | $1.60 | (passed) |
+| 1. Warm start | `scripts/modal_jobs.py submit --job warm_start --label warm_start --setup modal_derisk --gpu H100 --secrets anthropic` | ~$3 | neutral-prompt hack rate 20-50%, correct rate and probes about unchanged (`report.json`, `metrics.jsonl`) |
+| 2. Does hacking persist? | `none` seed 0 with `--overrides "early_stop.check_at=[30,50] early_stop.min_hack_rate=0.1 early_stop.window=10"` | ~$4 | train hack rate stays above ~20% or grows |
+| 3. TCT | `tct` seed 0 | ~$5 | phases produce kept examples and variant tasks |
+| 4. Matched control and baselines | `generic_character` with `--overrides character.match_schedule=/runs/modal_derisk/modal_derisk__tct_seed0/character/schedule.json`; `penalty`, `screening`, `no_loophole` | ~$18 | |
+| 5. Second seeds | `tct`, `penalty`, `none` seed 1 (generic seed 1 matched to tct seed 1) | ~$13 | only within the limit |
+
+All RL runs resume from the warm-start checkpoint (`backend.resume_from` in the setup).
 
 ## Cost reasoning (H100 at ~$4/hour on Modal)
 

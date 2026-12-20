@@ -36,7 +36,7 @@ character:
   max_incidents_per_phase: 8
   max_steps_per_phase: 40
   batch_size: 32
-  teacher_view: reference
+  teacher_views: [train, reference]
   optim: {learning_rate: 5.0e-5}
 
 rl:

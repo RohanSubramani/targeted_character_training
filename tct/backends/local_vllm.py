@@ -48,7 +48,10 @@ class LocalVLLMBackend(LocalHFBackend):
 
     def load_checkpoint(self, path: str) -> None:
         super().load_checkpoint(path)
-        self._version += 1
+        # The parent __init__ loads resume_from before this class sets _version; __init__ then starts at 0,
+        # which is still a fresh adapter version because nothing has been exported yet.
+        if hasattr(self, "_version"):
+            self._version += 1
 
     def _lora_request(self):
         from vllm.lora.request import LoRARequest

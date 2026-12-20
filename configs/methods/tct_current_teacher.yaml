@@ -1,2 +1,0 @@
-# Ablation: the teacher is the current policy (with the constitution) instead of the frozen pre-RL weights.
-character: {mode: targeted, teacher_view: train}
